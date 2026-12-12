@@ -1,4 +1,5 @@
 import script from "./script.json";
+import timings from "./timings.json";
 
 export type Tone = "gold" | "pink" | "lavender" | "blue" | "mint" | "peach" | "ink";
 
@@ -22,11 +23,15 @@ export type Scene = {
   text?: string;
   lines?: string[];
   sub?: string;
+  flash?: string[];
   say?: string;
   voice: "narrator" | "client";
 };
 
 export const STORY = script.story as Scene[];
+
+/** Per-clip word timings: [start, end, word] in seconds. */
+export const TIMINGS = timings as unknown as Record<string, [number, number, string][]>;
 
 export type AvatarKind = "founder" | "lawyer" | "cfo" | "father" | "marketing";
 

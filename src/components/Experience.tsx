@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import gsap from "gsap";
-import { CHAPTERS, STORY, TONES, chapterAudio, plain, storyAudio, tokens } from "@/lib/story";
-import { Narrator } from "@/lib/narrator";
+import { CHAPTERS, STORY, TONES, TIMINGS, chapterAudio, plain, storyAudio, tokens } from "@/lib/story";
+import { BEAT, Narrator } from "@/lib/narrator";
 import Avatar from "./Avatar";
 import ChapterDemo from "./ChapterDemo";
 import type { RingPhase } from "./RingsScene";
@@ -99,54 +99,124 @@ export default function Experience() {
   );
 
   /* ---------- story runner ---------- */
+  const flash = useCallback((strength = 0.85, dur = 0.55) => {
+    gsap.fromTo(".flash", { opacity: strength }, { opacity: 0, duration: dur, ease: "power2.out", overwrite: true });
+  }, []);
+
   const playStory = useCallback(async () => {
     const id = ++run.current;
     const n = narrator.current!;
-    await new Promise((r) => setTimeout(r, 3300)); // rings flatten + dive
-    for (let i = 0; i < STORY.length; i++) {
-      if (id !== run.current) return;
+    const alive = () => id === run.current;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const until = (t: number) => sleep(Math.max(0, (t - n.now) * 1000));
+
+    await n.init(preload());
+    if (!alive()) return;
+
+    // 0s: riser under the ring dive, 3.3s: the bed slams in on the downbeat
+    const t0 = n.now + 0.05;
+    n.fx("riser", 0.9, t0);
+    const grid = n.startBed(t0 + 3.3, 0.95);
+    const s0 = STORY[0];
+    const flashWords = s0.flash ?? [];
+    flashWords.forEach((_, k) => n.fx("hit", 0.85, grid + k * BEAT));
+    n.fx("braam", 1.0, grid + flashWords.length * BEAT);
+
+    await until(grid - 0.25);
+    if (!alive()) return;
+    setScene(0);
+    paint(TONES[s0.tone].bg, 0.2);
+    await sleep(30);
+    for (let k = 0; k < flashWords.length; k++) {
+      await until(grid + k * BEAT);
+      if (!alive()) return;
+      flash(0.9, 0.45);
+      gsap.fromTo(`.fw-${k}`, { opacity: 0, scale: 1.35, filter: "blur(14px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 0.32, ease: "expo.out" });
+    }
+    await until(grid + flashWords.length * BEAT);
+    if (!alive()) return;
+    flash(1, 1.1);
+    gsap.set(".flash-words", { opacity: 0 });
+    gsap.fromTo(".name-wrap", { opacity: 0, scale: 1.18, filter: "blur(18px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 1.6, ease: "expo.out" });
+    gsap.fromTo(".name-sub", { opacity: 0, letterSpacing: "1.2em" }, { opacity: 0.8, letterSpacing: "0.42em", duration: 2.2, ease: "expo.out", delay: 0.3 });
+    await sleep(700);
+    if (!(await n.speak(storyAudio(s0), s0.say ?? "", 0.6)) || !alive()) return;
+    await sleep(900);
+    n.bed(0.8, 0.4);
+    gsap.to(".name-wrap, .name-sub", { opacity: 0, filter: "blur(10px)", duration: 0.45, ease: "power2.in" });
+    await sleep(450);
+
+    // narration scenes: every word flashes in exactly as it is spoken
+    for (let i = 1; i < STORY.length; i++) {
+      if (!alive()) return;
       const s = STORY[i];
       setScene(i);
-      paint(TONES[s.tone].bg, i === 0 ? 0.6 : 1.0);
-      await new Promise((r) => setTimeout(r, 60));
-      gsap.fromTo(
-        `.scene-${i} .twi, .scene-${i} .tl`,
-        { yPercent: 105, opacity: 0, filter: "blur(6px)" },
-        { yPercent: 0, opacity: 1, filter: "blur(0px)", stagger: s.kind === "title" ? 0.12 : s.kind === "quote" ? 0.045 : 0.07, duration: s.kind === "title" ? 1.6 : 1.1, ease: "expo.out" },
-      );
-      const ok = await n.speak(storyAudio(s), s.say ?? plain(s.text ?? ""));
-      if (!ok || id !== run.current) return;
+      paint(TONES[s.tone].bg, 0.45);
+      flash(s.tone === "ink" ? 0.5 : 0.35, 0.5);
+      await sleep(80);
+      const words = gsap.utils.toArray<HTMLElement>(`.scene-${i} .twi`);
+      const times = (TIMINGS[s.id] ?? []).map((w) => w[0]);
+      const at = (k: number) =>
+        times.length === words.length
+          ? times[k]
+          : times.length
+            ? times[Math.round((k * (times.length - 1)) / Math.max(1, words.length - 1))]
+            : k * 0.33;
+      gsap.set(`.scene-${i} .tl`, { opacity: 1 });
+      let shown = 0;
+      let stopLoop = false;
+      const loop = () => {
+        if (stopLoop) return;
+        const vt = n.voiceTime();
+        while (shown < words.length && vt >= 0 && vt + 0.04 >= at(shown)) {
+          const w = words[shown];
+          const bold = w.classList.contains("b");
+          gsap.fromTo(
+            w,
+            { opacity: 0, scale: bold ? 1.4 : 1.12, filter: "blur(10px)" },
+            { opacity: 1, scale: 1, filter: "blur(0px)", duration: bold ? 0.45 : 0.3, ease: "expo.out" },
+          );
+          if (bold && !words[shown - 1]?.classList.contains("b")) {
+            flash(s.tone === "ink" ? 0.35 : 0.5, 0.4);
+            n.fx("hit", 0.4);
+          }
+          shown++;
+        }
+        requestAnimationFrame(loop);
+      };
+      const spoken = n.speak(storyAudio(s), s.say ?? plain(s.text ?? ""), s.voice === "client" ? 0.3 : 0.42);
+      requestAnimationFrame(loop);
+      const ok = await spoken;
+      stopLoop = true;
+      if (!ok || !alive()) return;
+      gsap.set(words, { opacity: 1, scale: 1, filter: "blur(0px)" });
+      n.bed(0.8, 0.5);
+      await sleep(i === STORY.length - 1 ? 800 : 280);
       await new Promise<void>((r) =>
-        gsap.to(`.scene-${i} .twi, .scene-${i} .tl`, {
-          yPercent: -60,
-          opacity: 0,
-          filter: "blur(6px)",
-          stagger: 0.02,
-          duration: 0.5,
-          ease: "power2.in",
-          onComplete: () => r(),
-        }),
+        gsap.to(`.scene-${i} .twi, .scene-${i} .tl`, { opacity: 0, filter: "blur(8px)", duration: 0.3, ease: "power2.in", onComplete: () => r() }),
       );
     }
-    if (id === run.current) goHome(0);
-  }, [paint, goHome]);
+    if (!alive()) return;
+    n.fx("braam", 0.9);
+    flash(1, 1.2);
+    goHome(0);
+    n.bed(0.32, 2.5);
+  }, [paint, goHome, flash]);
 
-  const preload = () => [...STORY.map(storyAudio), ...CHAPTERS.map(chapterAudio), "/audio/hit.mp3"];
+  const preload = () => [...STORY.map(storyAudio), ...CHAPTERS.map(chapterAudio)];
 
   const start = () => {
-    const n = narrator.current!;
-    n.init(preload());
-    n.startScore();
-    setTimeout(() => n.hit(), 1700); // the boom lands as the title appears
     gsap.to(".intro, .intro-bar", { opacity: 0, duration: 0.5 });
     setStage("story");
     setRingPhase("story");
     void playStory();
   };
 
-  const skip = () => {
-    narrator.current?.init(preload());
-    narrator.current?.startScore();
+  const skip = async () => {
+    const n = narrator.current!;
+    run.current++;
+    await n.init(preload());
+    n.startBed(n.now + 0.05, 0.32);
     goHome(0);
   };
 
@@ -239,7 +309,11 @@ export default function Experience() {
     gsap.fromTo(".detail", { yPercent: 100 }, { yPercent: 0, duration: 1.0, ease: "expo.inOut" });
     gsap.fromTo(".detail .ci", { yPercent: 110 }, { yPercent: 0, stagger: 0.03, duration: 1.1, ease: "expo.out", delay: 0.4 });
     gsap.fromTo(".detail .fade", { opacity: 0, y: 24 }, { opacity: 1, y: 0, stagger: 0.1, duration: 1, ease: "expo.out", delay: 0.55 });
-    const t = setTimeout(() => void narrator.current?.speak(chapterAudio(c), c.say), 700);
+    const t = setTimeout(async () => {
+      const n = narrator.current;
+      if (!n) return;
+      if (await n.speak(chapterAudio(c), c.say, 0.14)) n.bed(0.32, 1.2);
+    }, 700);
     return () => {
       clearTimeout(t);
       narrator.current?.stop();
@@ -277,6 +351,7 @@ export default function Experience() {
     <div className={`app stage-${stage}`} style={{ "--ink": ink } as React.CSSProperties}>
       <div ref={bg} className="paper" style={{ backgroundColor: PAPER }} />
       <RingsScene phase={ringPhase} tint="#ffffff" level={level} />
+      <div className="flash" aria-hidden />
 
       {/* ---------------- INTRO ---------------- */}
       {stage === "intro" && (
@@ -304,18 +379,15 @@ export default function Experience() {
               <div className={`scene scene-${scene}`} key={scene}>
                 {STORY[scene].kind === "title" ? (
                   <div className="title-wrap">
-                    <h1 className="display title">
-                      {(STORY[scene].lines ?? []).map((l) => (
-                        <span className="tw block" key={l}>
-                          <span className="tl">{l}</span>
-                        </span>
+                    <div className="flash-words display">
+                      {(STORY[scene].flash ?? []).map((w, k) => (
+                        <span className={`fw fw-${k}`} key={w}>{w}</span>
                       ))}
-                    </h1>
-                    {STORY[scene].sub && (
-                      <span className="tw block">
-                        <span className="tl title-sub">{STORY[scene].sub}</span>
-                      </span>
-                    )}
+                    </div>
+                    <div className="name-wrap">
+                      <h1 className="display title">{(STORY[scene].lines ?? []).join(" ")}</h1>
+                      <p className="title-sub name-sub">{STORY[scene].sub}</p>
+                    </div>
                   </div>
                 ) : STORY[scene].kind === "quote" ? (
                   <div className="quote-wrap">

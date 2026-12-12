@@ -239,3 +239,14 @@ a { color: inherit; text-decoration: none; }
 
 .brief-row { opacity: 0; animation: rise 0.9s var(--ease) forwards; padding: 18px 22px; }
 .brief-answer { margin-top: 10px; font-size: 16px; line-height: 1.45; }
+
+/* ---------- impact intro ---------- */
+.flash { position: absolute; inset: 0; z-index: 20; background: #fff; opacity: 0; pointer-events: none; mix-blend-mode: normal; }
+.scene .tw { overflow: visible; }
+.twi { transform-origin: 50% 60%; }
+.title-wrap { position: relative; display: grid; place-items: center; min-height: 60vh; }
+.flash-words { position: absolute; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 0.28em; max-width: 92vw; font-size: clamp(72px, 13vw, 220px); line-height: 0.9; }
+.fw { opacity: 0; display: inline-block; }
+.name-wrap { opacity: 0; text-align: center; }
+.story-line { font-weight: 450; }
+.story-line .twi.b, .quote-line .twi.b { font-weight: 750; }
