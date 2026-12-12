@@ -71,6 +71,9 @@ export type BolnaExecution = {
   summary?: string | null;
   error_message?: string | null;
   answered_by_voice_mail?: boolean | null;
+  updated_at?: string | null;
+  initiated_at?: string | null;
+  telephony_data?: { duration?: number | null } | null;
   extracted_data?: Record<string, Record<string, { subjective?: string; objective?: string }>> | null;
 };
 
@@ -114,4 +117,23 @@ export function bolnaAnswer(ex: BolnaExecution): string {
   if (ex.summary?.trim()) return ex.summary.trim();
   const sub = ex.extracted_data?.General?.["Call Summary"]?.subjective;
   return sub?.trim() ?? "";
+}
+
+/** Bolna timestamps sometimes omit the timezone; they are UTC. */
+export const bolnaTime = (s?: string | null) => (s ? Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`) : NaN);
+
+/**
+ * Bolna can leave a finished call at "call-disconnected" for a long time. Once it has been quiet for 45s
+ * the transcript is complete, so we treat it as done.
+ */
+export function bolnaSettled(ex: BolnaExecution) {
+  return ex.status === "call-disconnected" && Date.now() - bolnaTime(ex.updated_at) > 45_000;
+}
+
+/** Best duration we can get, in seconds. */
+export function bolnaDuration(ex: BolnaExecution): number | null {
+  if ((ex.conversation_duration ?? 0) > 0) return Math.round(ex.conversation_duration!);
+  if ((ex.telephony_data?.duration ?? 0) > 0) return Math.round(ex.telephony_data!.duration!);
+  const span = (bolnaTime(ex.updated_at) - bolnaTime(ex.initiated_at)) / 1000;
+  return span > 0 && span < 3600 ? Math.round(span) : null;
 }

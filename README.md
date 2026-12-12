@@ -35,6 +35,16 @@ Calls are simulated (no telephony spend). Without `GEMINI_API_KEY` a rule-based 
 
 Optional: put your cloned `voice_id` in `/setup` (enable voice override in the agent's Security tab).
 
+## Calling services
+Pick one in Setup:
+- **Bolna** (recommended for India, Hindi/Hinglish): set `BOLNA_API_KEY`, `BOLNA_AGENT_ID`. On a free account, verify each phone you call in the Bolna dashboard first.
+- **ElevenLabs + Twilio** (your cloned voice): see "Live calls" above and `npm run connect:twilio`.
+
+Safety: `AGENT11_LIVE_MINUTES_BUDGET` caps real call minutes; seeded placeholder numbers are never dialled.
+
+## Access lock
+Set `AGENT11_ACCESS_CODE` (production) to put the app screens and API behind a code. The landing page and provider webhooks stay public. Unset = no lock (local development).
+
 ## Narration & score
 - `public/audio/s*.mp3`, `ch-*.mp3`: narration clips with per-word timings in `src/lib/timings.json`, rendered from `src/lib/script.json`.
 - `public/audio/bed|riser|braam|hit.mp3`: original 100 BPM trailer score, synthesized for this project.

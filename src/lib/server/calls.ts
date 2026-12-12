@@ -5,7 +5,7 @@ import { env, isSimulation } from "./env";
 import { extractAnswer, simulateWithGemini } from "./gemini";
 import { scriptedSimulation } from "./fallback";
 import { getConversation, normalizeTranscript, startOutboundCall, type XiConversation } from "./elevenlabs";
-import { bolnaAnswer, bolnaState, getBolnaExecution, parseBolnaTranscript, startBolnaCall, type BolnaExecution } from "./bolna";
+import { bolnaAnswer, bolnaDuration, bolnaSettled, bolnaState, getBolnaExecution, parseBolnaTranscript, startBolnaCall, type BolnaExecution } from "./bolna";
 import type { TranscriptTurnT } from "../validators";
 
 type TaskWithContact = CallTask & { contact: Contact };
@@ -41,14 +41,14 @@ export async function applyConversation(task: CallTask, data: XiConversation) {
 
 /** Bolna: turn an execution into a dashboard answer. Does nothing while the call is still going. */
 export async function applyBolna(task: CallTask, ex: BolnaExecution) {
-  const state = bolnaState(ex.status);
+  const state = bolnaSettled(ex) ? "done" : bolnaState(ex.status);
   if (state === "dialing") return null;
   if (state === "active") {
     if (task.status === "DIALING") await prisma.callTask.update({ where: { id: task.id }, data: { status: "IN_PROGRESS" } });
     return null;
   }
   const transcript = parseBolnaTranscript(ex.transcript);
-  const durationSecs = ex.conversation_duration != null ? Math.round(ex.conversation_duration) : null;
+  const durationSecs = bolnaDuration(ex);
   const base = { transcriptJson: transcript as unknown as Prisma.InputJsonValue, durationSecs, transcriptSummary: ex.summary ?? null };
   if (state === "no_answer")
     return prisma.callTask.update({ where: { id: task.id }, data: { ...base, status: "NO_ANSWER", errorMessage: ex.termination_reason ? `No answer (${ex.termination_reason}).` : "No answer." } });
@@ -64,6 +64,11 @@ export async function applyBolna(task: CallTask, ex: BolnaExecution) {
     try {
       answer = (await extractAnswer({ question: task.questionOrTopic, mode: task.mode, transcript })).answer;
     } catch {}
+  }
+  if (!answer) {
+    // No summary from Bolna and no AI key: show what the recipient actually said.
+    const said = transcript.filter((t) => t.role === "user").map((t) => t.message).join(" ").replace(/\s+/g, " ").trim();
+    answer = said ? `They said: “${said.length > 280 ? `${said.slice(0, 277)}…` : said}”` : "";
   }
   return prisma.callTask.update({
     where: { id: task.id },
