@@ -1,0 +1,79 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model UserProfile {
+  id                     String   @id @default("default_owner")
+  fullName               String   @default("Executive User")
+  voiceId                String?
+  agentId                String?
+  phoneNumberId          String?
+  transparentDisclosure  Boolean  @default(true)
+  requireConfirmDispatch Boolean  @default(true)
+  simulationMode         Boolean  @default(true)
+  onboardingCompleted    Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model Contact {
+  id                String     @id @default(cuid())
+  name              String
+  role              String
+  aliases           String[]
+  phoneNumber       String
+  preferredLanguage String     @default("English")
+  toneNotes         String?
+  contextNotes      String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  callTasks         CallTask[]
+}
+
+model DispatchBatch {
+  id              String     @id @default(cuid())
+  inputType       String
+  rawCommandText  String?
+  documentName    String?
+  documentSummary String?
+  createdAt       DateTime   @default(now())
+  tasks           CallTask[]
+}
+
+model CallTask {
+  id                String        @id @default(cuid())
+  batchId           String
+  batch             DispatchBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  contactId         String
+  contact           Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  mode              String
+  questionOrTopic   String
+  objective         String
+  firstMessage      String
+  knowledgeBrief    String?
+
+  status            String        @default("QUEUED")
+  isSimulated       Boolean       @default(false)
+  provider          String        @default("ELEVENLABS")
+  conversationId    String?       @unique
+  callSid           String?
+
+  extractedAnswer   String?
+  callSuccessful    String?
+  transcriptSummary String?
+  transcriptJson    Json?
+  durationSecs      Int?
+  errorMessage      String?
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([batchId])
+  @@index([status])
+}

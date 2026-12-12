@@ -1,0 +1,85 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
+import { api, type Contact } from "@/lib/client";
+import CommandBar, { type PlanResult } from "./CommandBar";
+import PlanReview from "./PlanReview";
+import Feed from "./Feed";
+import { useProfile } from "./AppShell";
+
+export default function CommandCenter() {
+  const params = useSearchParams();
+  const { profile } = useProfile();
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [plan, setPlan] = useState<PlanResult | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    api<{ contacts: Contact[] }>("/api/contacts").then((d) => setContacts(d.contacts)).catch(() => null);
+  }, []);
+
+  const onPlanned = useCallback(async (r: PlanResult) => {
+    if (r.requireConfirm) {
+      setPlan(r);
+      return;
+    }
+    try {
+      await api("/api/dispatch", { method: "POST", body: JSON.stringify({ batchId: r.batch.id }) });
+      toast.success(`Dialing ${r.batch.tasks.length} in parallel`);
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }, []);
+
+  const replan = async (text: string, ids: string[]) => {
+    const fd = new FormData();
+    fd.append("textCommand", text);
+    fd.append("selectedContactIds", JSON.stringify(ids));
+    try {
+      setPlan(await api<PlanResult>("/api/plan", { method: "POST", body: fd }));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const first = profile?.fullName?.split(" ")[0];
+
+  return (
+    <div className="page">
+      <section className="hero-cmd">
+        <p className="eyebrow">Command center</p>
+        <h1 className="display h-xl">
+          Who do you need
+          <br />
+          answers from{first && first !== "Executive" ? `, ${first}` : ""}?
+        </h1>
+        <p className="lede-sm muted">
+          Speak or type once. Agent11 calls everyone you mention at the same time, in your voice, and brings back the answers.
+        </p>
+      </section>
+
+      <CommandBar contacts={contacts} preselect={params.get("to")} onPlanned={onPlanned} />
+
+      {plan && (
+        <PlanReview
+          key={plan.batch.id}
+          batch={plan.batch}
+          unmatched={plan.unmatchedPeople}
+          planner={plan.planner}
+          contacts={contacts}
+          onCancel={() => setPlan(null)}
+          onReplan={replan}
+          onDispatched={() => {
+            setPlan(null);
+            setRefreshKey((k) => k + 1);
+          }}
+        />
+      )}
+
+      <Feed compact refreshKey={refreshKey} />
+    </div>
+  );
+}
