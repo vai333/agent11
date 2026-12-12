@@ -128,9 +128,9 @@ export async function settleOverdueSimulations() {
 export const isPlaceholderNumber = (n: string) => /^\+91900000000\d$/.test(n);
 
 /** Seconds assumed for a live call whose real duration isn't known yet (matches the agent's max duration). */
-export const ASSUMED_LIVE_CALL_SECS = 120;
+export const ASSUMED_LIVE_CALL_SECS = 300;
 
-/** Live-minute budget from AGENT11_LIVE_MINUTES_BUDGET (unset = no limit). Counts real durations plus assumptions for unsynced calls. */
+/** AGENT11_LIVE_MINUTES_BUDGET is the cap per call (each provider ends a call at that length). usedSecs is shown for information only. */
 export async function liveBudget() {
   const raw = process.env.AGENT11_LIVE_MINUTES_BUDGET;
   const budgetSecs = raw && Number(raw) > 0 ? Number(raw) * 60 : null;
@@ -146,19 +146,10 @@ export async function liveBudget() {
 export async function dialTasks(tasks: TaskWithContact[], profile: UserProfile) {
   const sim = isSimulation(profile);
   const simulateIds: string[] = [];
-  // Live safety: cap how many calls can start so the budget is never exceeded.
-  let allowed = tasks.length;
-  if (!sim) {
-    const b = await liveBudget();
-    if (b.remainingSecs != null) allowed = Math.floor(b.remainingSecs / ASSUMED_LIVE_CALL_SECS);
-  }
-  let started = 0;
   const plan = tasks.map((t) => {
     if (sim) return { t, reason: null as string | null };
     if (isPlaceholderNumber(t.contact.phoneNumber))
       return { t, reason: `${t.contact.name}'s number is a placeholder. Edit the contact and add a real number first.` };
-    if (started >= allowed) return { t, reason: "Live-minute budget reached, so this call was not placed. Raise AGENT11_LIVE_MINUTES_BUDGET to allow more." };
-    started++;
     return { t, reason: null };
   });
   await Promise.allSettled(

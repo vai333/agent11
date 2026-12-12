@@ -160,7 +160,7 @@ export default function Setup() {
         </div>
         {live && (
           <p className="small">
-            <strong>Live call budget:</strong> {live.usedMin} of {live.budgetMin} minutes used. Calls stop being placed when it runs out.
+            <strong>Call length:</strong> each call ends automatically after {live.budgetMin} minutes. {live.usedMin} minutes of live calls so far.
           </p>
         )}
         <p className="muted small">Keys live in the server environment and never reach the browser.</p>
