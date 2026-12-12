@@ -16,7 +16,7 @@ export async function applyConversation(task: CallTask, data: XiConversation) {
   const dc = data.analysis?.data_collection_results ?? {};
   let answer = (dc.answer_summary?.value as string | undefined) || data.analysis?.transcript_summary || "";
   let success = data.analysis?.call_successful ?? "unknown";
-  if (!answer && transcript.length && env.gemini()) {
+  if (!answer && transcript.length && env.ai()) {
     try {
       const x = await extractAnswer({ question: task.questionOrTopic, mode: task.mode, transcript });
       answer = x.answer;
@@ -60,7 +60,7 @@ export async function applyBolna(task: CallTask, ex: BolnaExecution) {
   if (ex.answered_by_voice_mail || !userSpoke)
     return prisma.callTask.update({ where: { id: task.id }, data: { ...base, status: "NO_ANSWER", errorMessage: ex.answered_by_voice_mail ? "Reached voicemail." : "Nobody spoke on the call." } });
   let answer = bolnaAnswer(ex);
-  if (!answer && env.gemini()) {
+  if (!answer && env.ai()) {
     try {
       answer = (await extractAnswer({ question: task.questionOrTopic, mode: task.mode, transcript })).answer;
     } catch {}
@@ -84,7 +84,7 @@ export async function completeSimulation(taskId: string) {
   const owner = profile?.fullName ?? "the owner";
   let result: { transcript: TranscriptTurnT[]; extractedAnswer: string; durationSecs: number };
   try {
-    result = env.gemini()
+    result = env.ai()
       ? await simulateWithGemini({ owner, contact: task.contact, mode: task.mode, objective: task.objective, firstMessage: task.firstMessage, knowledgeBrief: task.knowledgeBrief })
       : scriptedSimulation({ owner, contact: task.contact, mode: task.mode, questionOrTopic: task.questionOrTopic, firstMessage: task.firstMessage });
   } catch {

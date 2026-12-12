@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   let plan: PlanOutputT;
   let planner: "gemini" | "rules" = "gemini";
   try {
-    if (env.gemini()) {
+    if (env.ai()) {
       plan = await planWithGemini({
         profile,
         contacts,
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       });
     } else {
       if (hasAudio && !text)
-        return bad("Voice commands need GEMINI_API_KEY for transcription. Type the command for now, or add the key (see Setup).", 422);
+        return bad("Voice commands need an AI key (GEMINI_API_KEY or OPENROUTER_API_KEY) for transcription. Type the command for now, or add the key (see Setup).", 422);
       planner = "rules";
       plan = fallbackPlan({
         profile,

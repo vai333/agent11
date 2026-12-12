@@ -13,14 +13,97 @@ function client() {
   return new GoogleGenAI({ apiKey: key });
 }
 
-async function json<T>(schema: z.ZodType<T>, parts: Part[], system: string, responseSchema: object): Promise<T> {
+/* ---------------- OpenRouter (Gemini 2.5 Flash through one key) ---------------- */
+
+/** Override with OPENROUTER_MODEL if OpenRouter retires this slug (check openrouter.ai/models). */
+const OR_MODEL = process.env.OPENROUTER_MODEL || "google/gemini-3.7-flash";
+
+/** Google's Type-enum schema -> standard JSON Schema (all properties required; nullable ones accept null). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toJsonSchema(s: any): any {
+  if (!s || typeof s !== "object") return s;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const out: any = {};
+  const t = typeof s.type === "string" ? s.type.toLowerCase() : s.type;
+  if (t) out.type = s.nullable ? [t, "null"] : t;
+  if (s.description) out.description = s.description;
+  if (s.enum) out.enum = s.nullable ? [...s.enum, null] : s.enum;
+  if (t === "object") {
+    const props = s.properties ?? {};
+    out.properties = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, toJsonSchema(v)]));
+    out.required = Object.keys(props);
+    out.additionalProperties = false;
+  }
+  if (t === "array") out.items = toJsonSchema(s.items);
+  return out;
+}
+
+const AUDIO_FORMAT = (mime: string) => (/wav/.test(mime) ? "wav" : /mp3|mpeg/.test(mime) ? "mp3" : /aac/.test(mime) ? "aac" : /ogg/.test(mime) ? "ogg" : /flac/.test(mime) ? "flac" : /mp4|m4a/.test(mime) ? "m4a" : "wav");
+
+function toOpenRouterContent(parts: Part[]) {
+  const out: Record<string, unknown>[] = [];
+  for (const p of parts) {
+    if (p.text) out.push({ type: "text", text: p.text });
+    else if (p.inlineData?.data) {
+      const mime = p.inlineData.mimeType ?? "";
+      const data = p.inlineData.data;
+      if (mime.startsWith("audio/")) out.push({ type: "input_audio", input_audio: { data, format: AUDIO_FORMAT(mime) } });
+      else if (mime === "application/pdf") out.push({ type: "file", file: { filename: "document.pdf", file_data: `data:application/pdf;base64,${data}` } });
+      else out.push({ type: "text", text: Buffer.from(data, "base64").toString("utf8").slice(0, 60000) });
+    }
+  }
+  return out;
+}
+
+async function viaOpenRouter(parts: Part[], system: string, responseSchema: object): Promise<string> {
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.openrouter()}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": env.appUrl(),
+      "X-Title": "Agent11",
+    },
+    body: JSON.stringify({
+      model: OR_MODEL,
+      temperature: 0.3,
+      max_tokens: 8000,
+      reasoning: { effort: "low" }, // far lower latency; these tasks do not need deep reasoning
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: toOpenRouterContent(parts) },
+      ],
+      response_format: { type: "json_schema", json_schema: { name: "agent11", strict: true, schema: toJsonSchema(responseSchema) } },
+    }),
+  });
+  const body = await res.text();
+  if (!res.ok) {
+    let msg = body;
+    try {
+      msg = JSON.parse(body)?.error?.message ?? body;
+    } catch {}
+    throw new Error(`OpenRouter ${res.status}: ${String(msg).slice(0, 240)}`);
+  }
+  const j = JSON.parse(body);
+  const text = j?.choices?.[0]?.message?.content;
+  if (!text) throw new Error(`OpenRouter returned no content (${j?.choices?.[0]?.finish_reason ?? "unknown"})`);
+  return text as string;
+}
+
+async function viaGoogle(parts: Part[], system: string, responseSchema: object): Promise<string> {
   const res = await client().models.generateContent({
     model: MODEL,
     contents: [{ role: "user", parts }],
     config: { systemInstruction: system, responseMimeType: "application/json", responseSchema, temperature: 0.4 },
   });
-  const text = res.text ?? "";
-  return schema.parse(JSON.parse(text));
+  return res.text ?? "";
+}
+
+const stripFence = (t: string) => t.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+
+async function json<T>(schema: z.ZodType<T>, parts: Part[], system: string, responseSchema: object): Promise<T> {
+  const text = env.ai() === "google" ? await viaGoogle(parts, system, responseSchema) : await viaOpenRouter(parts, system, responseSchema);
+  return schema.parse(JSON.parse(stripFence(text)));
 }
 
 export function directory(contacts: Contact[]) {

@@ -3,6 +3,9 @@ import type { UserProfile } from "@prisma/client";
 
 export const env = {
   gemini: () => process.env.GEMINI_API_KEY || "",
+  openrouter: () => process.env.OPENROUTER_API_KEY || "",
+  /** Which AI backend is configured: Google's own API wins, else Gemini through OpenRouter. */
+  ai: (): "google" | "openrouter" | "" => (process.env.GEMINI_API_KEY ? "google" : process.env.OPENROUTER_API_KEY ? "openrouter" : ""),
   xiKey: () => process.env.ELEVENLABS_API_KEY || "",
   agentId: (p?: UserProfile | null) => p?.agentId || process.env.ELEVENLABS_AGENT_ID || "",
   phoneId: (p?: UserProfile | null) => p?.phoneNumberId || process.env.ELEVENLABS_PHONE_NUMBER_ID || "",
@@ -22,7 +25,7 @@ export function isSimulation(p: UserProfile) {
 /** Which integrations are configured (never returns the secrets themselves). */
 export function integrationStatus(p: UserProfile) {
   return {
-    gemini: Boolean(env.gemini()),
+    gemini: Boolean(env.ai()),
     elevenlabs: Boolean(env.xiKey()),
     agent: Boolean(env.agentId(p)),
     phone: Boolean(env.phoneId(p)),

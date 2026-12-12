@@ -62,6 +62,11 @@ export default function PlanReview({
         <p className="muted">
           {live.length} {live.length === 1 ? "call" : "calls"} will go out at the same time. Edit anything, then press Call.
         </p>
+        {batch.rawCommandText && (
+          <p className="small" style={{ marginTop: 10 }}>
+            <span className="muted">I heard: </span>“{batch.rawCommandText}”
+          </p>
+        )}
       </div>
 
       {unmatched.length > 0 && (

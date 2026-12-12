@@ -76,7 +76,7 @@ export default function Setup() {
   const bolna = profile.voiceProvider === "BOLNA";
   const conns: [string, boolean, string][] = [
     ["Database", integrations.database, "DATABASE_URL"],
-    ["AI planner (voice, PDFs, smart simulations)", integrations.gemini, "GEMINI_API_KEY"],
+    ["AI planner (voice, PDFs, smart simulations)", integrations.gemini, "GEMINI_API_KEY or OPENROUTER_API_KEY"],
     ...(bolna
       ? ([
           ["Bolna account", integrations.bolnaKey, "BOLNA_API_KEY"],

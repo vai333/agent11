@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Batch, type Contact } from "@/lib/client";
+import { toWav16k } from "@/lib/wav";
+import { useProfile } from "./AppShell";
 
 const EXAMPLES = [
   "Call Abhinav for the case update, ask the CFO about last week's outage, and have marketing explain the sales dip.",
@@ -59,7 +61,12 @@ export default function CommandBar({
   const [showPeople, setShowPeople] = useState(Boolean(preselect));
   const [busy, setBusy] = useState(false);
   const [rec, setRec] = useState(false);
+  const { integrations } = useProfile();
+  const serverStt = Boolean(integrations?.gemini); // an AI key is configured: transcribe with Gemini
   const [starting, setStarting] = useState(false);
+  const [busyMsg, setBusyMsg] = useState("Planning…");
+  const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heard = useRef("");
   const [caption, setCaption] = useState("");
   const [lang, setLang] = useState<"en-IN" | "hi-IN">("en-IN");
   const [canListen, setCanListen] = useState(false);
@@ -116,7 +123,7 @@ export default function CommandBar({
     }
   }, [preselect]);
 
-  const submit = async (audio?: Blob, spoken?: string) => {
+  const submit = async (audio?: Blob, spoken?: string, fallback?: string) => {
     const cmd = (spoken ?? text).trim();
     if (!cmd && !audio && !file) {
       toast.error("Say or type a command first.");
@@ -124,9 +131,10 @@ export default function CommandBar({
     }
     const fd = new FormData();
     if (cmd) fd.append("textCommand", cmd);
-    if (audio) fd.append("audio", new File([audio], `command.${audio.type.includes("mp4") ? "m4a" : "webm"}`, { type: audio.type }));
+    if (audio) fd.append("audio", new File([audio], `command.${audio.type.includes("wav") ? "wav" : audio.type.includes("mp4") ? "m4a" : "webm"}`, { type: audio.type }));
     if (file) fd.append("document", file);
     fd.append("selectedContactIds", JSON.stringify(selected));
+    setBusyMsg(audio ? "Transcribing…" : "Planning…");
     setBusy(true);
     try {
       const r = await api<PlanResult>("/api/plan", { method: "POST", body: fd });
@@ -134,6 +142,13 @@ export default function CommandBar({
       setText("");
       setFile(null);
     } catch (e) {
+      if (audio && fallback) {
+        // AI transcription failed: fall back to what the browser heard
+        toast.message("Used the browser's transcript instead.");
+        setBusy(false);
+        void submit(undefined, fallback);
+        return;
+      }
       toast.error((e as Error).message);
     } finally {
       setBusy(false);
@@ -159,8 +174,10 @@ export default function CommandBar({
     setStarting(false);
     const SR = getRecognition();
     let mr: MediaRecorder | null = null;
+    heard.current = "";
     if (SR) {
-      // Live captions from the browser: words appear as you speak, and nothing is uploaded.
+      // Live captions from the browser while you speak. With an AI key they are only a preview and a fallback;
+      // without one they become the command.
       finalText.current = "";
       stopping.current = false;
       setCaption("");
@@ -175,10 +192,12 @@ export default function CommandBar({
           if (res.isFinal) finalText.current += `${res[0].transcript} `;
           else interim += res[0].transcript;
         }
-        setCaption(`${finalText.current}${interim}`.trim());
+        const line = `${finalText.current}${interim}`.trim();
+        heard.current = line;
+        setCaption(line);
       };
       r.onerror = (e) => {
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") toast.error("Speech recognition was blocked. Allow the microphone, or type instead.");
+        if (!serverStt && (e.error === "not-allowed" || e.error === "service-not-allowed")) toast.error("Speech recognition was blocked. Allow the microphone, or type instead.");
       };
       r.onend = () => {
         if (!stopping.current) {
@@ -187,8 +206,9 @@ export default function CommandBar({
           } catch {}
           return;
         }
-        const said = finalText.current.trim();
         recog.current = null;
+        if (serverStt) return; // the recording below is sent to the AI instead
+        const said = finalText.current.trim();
         if (said) void submit(undefined, said);
         else toast.error("I didn't catch that. Try again, a little closer to the microphone, or type it.");
       };
@@ -196,21 +216,31 @@ export default function CommandBar({
       try {
         r.start();
       } catch {}
-    } else {
+    }
+    if (serverStt || !SR) {
+      // Record real audio and send it to the AI for transcription + planning.
       mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       chunks.current = [];
       const rec = mr;
       rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
-      rec.onstop = () => {
-        const blob = new Blob(chunks.current, { type: rec.mimeType || "audio/webm" });
-        if (blob.size < 1200) {
+      rec.onstop = async () => {
+        const raw = new Blob(chunks.current, { type: rec.mimeType || "audio/webm" });
+        if (raw.size < 1200) {
           toast.error("That recording was empty. Hold the mic and speak for a second or two.");
           return;
         }
-        void submit(blob);
+        await new Promise((r) => setTimeout(r, 350)); // let the last speech-recognition result land for the fallback
+        const fallback = (finalText.current.trim() || heard.current).trim();
+        try {
+          void submit(await toWav16k(raw), undefined, fallback || undefined);
+        } catch {
+          if (fallback) void submit(undefined, fallback);
+          else toast.error("I couldn't read that recording. Try again, or type it.");
+        }
       };
       rec.start(250);
     }
+    maxTimer.current = setTimeout(() => stopRecRef.current?.(), 90_000); // keep uploads small: 90 seconds max
     // waveform: light-weight loop. No React state per frame, canvas sized once, ~30 fps.
     const ctx = new AudioContext();
     const an = ctx.createAnalyser();
@@ -269,7 +299,9 @@ export default function CommandBar({
     mediaRef.current.raf = requestAnimationFrame(draw);
   };
 
+  const stopRecRef = useRef<(() => void) | null>(null);
   const stopRec = () => {
+    if (maxTimer.current) clearTimeout(maxTimer.current);
     const m = mediaRef.current;
     if (!m) return;
     cancelAnimationFrame(m.raf);
@@ -283,6 +315,7 @@ export default function CommandBar({
     void m.ctx.close();
     setRec(false);
   };
+  stopRecRef.current = stopRec;
 
   const takeFile = (f?: File | null) => {
     if (!f) return;
@@ -386,7 +419,7 @@ export default function CommandBar({
             </button>
           </div>
           <button className="btn primary" onClick={() => void submit()} disabled={busy || rec}>
-            {busy ? "Planning…" : "Plan calls →"}
+            {busy ? busyMsg : "Plan calls →"}
           </button>
         </div>
       </div>
