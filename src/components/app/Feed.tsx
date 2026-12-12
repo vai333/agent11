@@ -187,6 +187,22 @@ export default function Feed({ compact = false, refreshKey = 0 }: { compact?: bo
     };
   }, [load, refreshKey]);
 
+  // date + name filters (full Briefings view only)
+  const [who, setWho] = useState("");
+  const [day, setDay] = useState("");
+  const names = [...new Set((batches ?? []).flatMap((b) => b.tasks.map((t) => t.contact.name)))].sort();
+  const localDay = (iso: string) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const shown =
+    compact || (!who && !day)
+      ? batches
+      : (batches ?? [])
+          .filter((b) => !day || localDay(b.createdAt) === day)
+          .map((b) => (who ? { ...b, tasks: b.tasks.filter((t) => t.contact.name === who) } : b))
+          .filter((b) => b.tasks.length);
+
   const activeCount = batches?.reduce((n, b) => n + b.tasks.filter((t) => isActive(t.status)).length, 0) ?? 0;
 
   return (
@@ -211,6 +227,20 @@ export default function Feed({ compact = false, refreshKey = 0 }: { compact?: bo
                 </button>
               ))}
             </div>
+            <div className="filters">
+              <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filter by person">
+                <option value="">Everyone</option>
+                {names.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+              <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Filter by date" />
+              {(who || day) && (
+                <button className="btn ghost sm" onClick={() => (setWho(""), setDay(""))}>
+                  Clear
+                </button>
+              )}
+            </div>
             {activeCount > 0 && <p className="muted small">{activeCount} {activeCount === 1 ? "call" : "calls"} in progress</p>}
           </>
         )}
@@ -218,13 +248,18 @@ export default function Feed({ compact = false, refreshKey = 0 }: { compact?: bo
 
       {batches === null ? (
         <div className="skeleton" />
+      ) : !shown?.length && batches.length ? (
+        <div className="empty">
+          <p className="h3">Nothing matches</p>
+          <p className="muted">No answers for that person or date.</p>
+        </div>
       ) : !batches.length ? (
         <div className="empty">
           <p className="h3">No answers yet</p>
           <p className="muted">Give Agent11 a command above. Each answer appears here as soon as the call ends.</p>
         </div>
       ) : (
-        batches.map((b) => (
+        shown!.map((b) => (
           <div key={b.id} className="batch">
             <div className="batch-head">
               {b.rawCommandText && <p className="batch-cmd">“{b.rawCommandText}”</p>}

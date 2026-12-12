@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Batch, type Contact } from "@/lib/client";
-import { encodeWav16k, rms, startCapture, trimSilence, type Capture } from "@/lib/pcm";
-import { loadWhisper, MODEL_MB, transcribe, useWhisper, whisperReady, type Lang } from "@/lib/whisper";
+import { encodeWav16k, startCapture, trimSilence, type Capture } from "@/lib/pcm";
 import { useProfile } from "./AppShell";
 
 const EXAMPLES = [
@@ -19,9 +18,6 @@ const SUGGESTIONS = [
 ];
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_SECS = 40; // longest voice command
-const LIVE_WINDOW = 28; // Whisper's context is 30 s; live captions look at the most recent 28 s
-const QUIET = 0.006; // below this the microphone is basically silent: skip, so Whisper doesn't invent words
-const HALLUCINATIONS = /^(thank you\.?|thanks( for watching)?\.?|you\.?|bye\.?|\.+|…)$/i;
 
 export type PlanResult = { batch: Batch; unmatchedPeople: string[]; planner: string; requireConfirm: boolean };
 
@@ -36,7 +32,6 @@ export default function CommandBar({
 }) {
   const { integrations } = useProfile();
   const aiOn = Boolean(integrations?.gemini); // an AI key is set: usable as a backup transcriber
-  const whisper = useWhisper();
 
   const [text, setText] = useState("");
   const [ex, setEx] = useState(0);
@@ -48,40 +43,15 @@ export default function CommandBar({
   const [drag, setDrag] = useState(false);
   const [rec, setRec] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [caption, setCaption] = useState("");
-  const [lang, setLang] = useState<Lang>("english");
 
   const capture = useRef<Capture | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const raf = useRef(0);
   const timers = useRef<{ live?: ReturnType<typeof setInterval>; max?: ReturnType<typeof setTimeout> }>({});
-  const liveBusy = useRef(false);
-  const lastLive = useRef<{ text: string; covered: number } | null>(null);
-  const langRef = useRef<Lang>("english");
   const canvas = useRef<HTMLCanvasElement>(null);
   const timeEl = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const stopRef = useRef<() => void>(() => {});
-
-  useEffect(() => {
-    const saved = localStorage.getItem("a11_lang");
-    if (saved === "hindi" || saved === "english") {
-      setLang(saved);
-      langRef.current = saved;
-    }
-  }, []);
-
-  // People who have used voice before get the (cached) model warmed up while the page is idle, so Speak is instant.
-  useEffect(() => {
-    if (!localStorage.getItem("a11_voice_used")) return;
-    const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
-    if (nav.connection?.saveData) return;
-    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    const saved = localStorage.getItem("a11_lang") === "hindi" ? "hindi" : "english";
-    const run = () => void loadWhisper(saved).catch(() => null);
-    if (idle) idle(run, { timeout: 6000 });
-    else setTimeout(run, 2500);
-  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setEx((e) => (e + 1) % EXAMPLES.length), 5000);
@@ -116,7 +86,6 @@ export default function CommandBar({
         onPlanned(r);
         setText("");
         setFile(null);
-        setCaption("");
       } catch (e) {
         toast.error((e as Error).message);
       } finally {
@@ -130,31 +99,9 @@ export default function CommandBar({
 
   const cleanup = useCallback(() => {
     cancelAnimationFrame(raf.current);
-    clearInterval(timers.current.live);
     clearTimeout(timers.current.max);
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
-  }, []);
-
-  /** Live captions: every second, transcribe the most recent audio in the background worker. */
-  const liveTick = useCallback(async () => {
-    const c = capture.current;
-    if (!c || liveBusy.current || !whisperReady(langRef.current) || c.seconds() < 0.9) return;
-    const win = trimSilence(c.tail(LIVE_WINDOW));
-    if (win.length < 16000 * 0.4) return;
-    liveBusy.current = true;
-    const covered = c.seconds();
-    try {
-      const t = await transcribe(win, langRef.current);
-      if (capture.current && t && !HALLUCINATIONS.test(t)) {
-        lastLive.current = { text: t, covered };
-        setCaption(covered > LIVE_WINDOW ? `… ${t}` : t);
-      }
-    } catch {
-      /* the final pass below reports problems */
-    } finally {
-      liveBusy.current = false;
-    }
   }, []);
 
   const startRec = async () => {
@@ -181,20 +128,17 @@ export default function CommandBar({
       toast.error("Couldn't start the microphone. Try again, or type the command.");
       return;
     }
-    void loadWhisper(langRef.current).catch(() => null); // first time: downloads the speech model while you talk (cached afterwards)
-    setCaption("");
-    lastLive.current = null;
     setRec(true);
     setStarting(false);
 
-    // waveform: sized once, ~30 fps, written to the canvas only (no React work per frame)
+    // calm waveform: one soft line whose height follows your voice level (eased), ~30 fps, canvas only
     const an = capture.current.analyser;
     const buf = new Uint8Array(an.fftSize);
-    const BARS = 48;
     const t0 = performance.now();
     let last = 0;
     let lastSec = -1;
     let frame = 0;
+    let level = 0;
     let dims = { w: 0, h: 0 };
     const draw = (now: number) => {
       raf.current = requestAnimationFrame(draw);
@@ -220,22 +164,30 @@ export default function CommandBar({
       if (!dims.w) return;
       const g = c.getContext("2d")!;
       an.getByteTimeDomainData(buf);
-      g.clearRect(0, 0, dims.w, dims.h);
-      g.fillStyle = "#16140F";
-      const step = Math.floor(buf.length / BARS);
-      const bw = dims.w / BARS;
-      for (let i = 0; i < BARS; i++) {
-        let peak = 0;
-        for (let j = 0; j < step; j++) {
-          const v = Math.abs(buf[i * step + j] - 128);
-          if (v > peak) peak = v;
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += (buf[i] - 128) ** 2;
+      const rms = Math.min(1, Math.sqrt(sum / buf.length) / 40);
+      level += (rms - level) * 0.18; // ease towards the new level: no jumps
+      const { w, h } = dims;
+      const amp = (0.06 + level * 0.9) * (h / 2);
+      const ph = now / 520;
+      g.clearRect(0, 0, w, h);
+      g.lineWidth = Math.max(1.5, h / 40);
+      g.lineCap = "round";
+      for (const [k, a, alpha] of [[1, 1, 0.9], [1.6, 0.55, 0.35]] as const) {
+        g.strokeStyle = `rgba(22,20,15,${alpha})`;
+        g.beginPath();
+        for (let x = 0; x <= w; x += 4) {
+          const t = x / w;
+          const env = Math.sin(Math.PI * t); // tapers to the ends
+          const y = h / 2 + Math.sin(t * Math.PI * 2 * k * 1.5 + ph * k) * amp * a * env;
+          if (x === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
         }
-        const bh = Math.max(4, (peak / 128) * dims.h * 1.8);
-        g.fillRect(i * bw + 1, (dims.h - bh) / 2, Math.max(2, bw - 3), bh);
+        g.stroke();
       }
     };
     raf.current = requestAnimationFrame(draw);
-    timers.current.live = setInterval(() => void liveTick(), 1000);
     timers.current.max = setTimeout(() => stopRef.current(), MAX_SECS * 1000);
   };
 
@@ -249,50 +201,13 @@ export default function CommandBar({
     const pcm = trimSilence(all); // only the speech: faster and fewer made-up words
     if (all.length < 16000 * 0.5 || pcm.length < 16000 * 0.4) {
       toast.error(all.length < 16000 * 0.5 ? "That was too short. Hold on a little longer while you speak." : "I couldn't hear anything. Check your microphone and try again.");
-      setCaption("");
       return;
     }
-    setBusyMsg("Transcribing…");
-    setBusy(true);
-    try {
-      if (whisperReady(langRef.current)) {
-        // Wait out any live pass first (it may already cover everything you said).
-        while (liveBusy.current) await new Promise((r) => setTimeout(r, 60));
-        const total = all.length / 16000;
-        const live = lastLive.current;
-        const said =
-          live && total <= LIVE_WINDOW && total - live.covered < 0.8
-            ? live.text.trim() // the live caption is current: no second pass needed
-            : (
-                await Promise.race([
-                  transcribe(new Float32Array(pcm), langRef.current),
-                  new Promise<string>((_, rej) => setTimeout(() => rej(new Error("Transcription is taking too long.")), 30_000)),
-                ])
-              ).trim();
-        if (said && !HALLUCINATIONS.test(said)) {
-          localStorage.setItem("a11_voice_used", "1");
-          setBusy(false);
-          await submit({ spoken: said });
-          return;
-        }
-        toast.error("I didn't catch that. Try again a little closer to the microphone, or type it.");
-      } else if (aiOn) {
-        setBusy(false);
-        await submit({ audio: encodeWav16k(pcm) }); // model still downloading: the AI transcribes the audio instead
-        return;
-      } else {
-        toast.error("The speech model is still downloading. Try again in a moment, or type the command.");
-      }
-    } catch (e) {
-      if (aiOn) {
-        setBusy(false);
-        await submit({ audio: encodeWav16k(pcm) });
-        return;
-      }
-      toast.error((e as Error).message || "Transcription failed. Type the command instead.");
+    if (!aiOn) {
+      toast.error("Voice needs the AI key on the server. Type the command instead.");
+      return;
     }
-    setBusy(false);
-    setCaption("");
+    await submit({ audio: encodeWav16k(pcm) }); // Gemini transcribes and plans in one step
   };
   stopRef.current = () => void stopRec();
 
@@ -317,24 +232,6 @@ export default function CommandBar({
   };
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const empty = !text.trim() && !file && !rec;
-  const pickLang = () => {
-    const next: Lang = lang === "english" ? "hindi" : "english";
-    setLang(next);
-    langRef.current = next;
-    localStorage.setItem("a11_lang", next);
-  };
-
-  const modelLine =
-    whisper.status === "loading"
-      ? whisper.progress >= 99
-        ? "Preparing the voice model…"
-        : `Downloading the ${lang === "hindi" ? "Hindi " : ""}voice model (${MODEL_MB[lang]} MB, first time only)… ${whisper.progress}%`
-      : whisper.status === "error"
-        ? aiOn
-          ? "Live captions unavailable; the AI will transcribe when you stop."
-          : "Voice model couldn't load. Type the command instead."
-        : "";
-
   return (
     <>
       <div
@@ -359,10 +256,7 @@ export default function CommandBar({
               </span>
               <canvas ref={canvas} className="composer-wave" />
             </div>
-            <p className="live-caption" aria-live="polite">
-              {caption || (whisperReady(lang) ? "Start speaking…" : "Listening…")}
-            </p>
-            {modelLine && <p className="muted small">{modelLine}</p>}
+            <p className="live-caption muted">Speak in English, Hindi or Hinglish. Tap Stop when you&apos;re done.</p>
           </div>
         ) : (
           <textarea
@@ -404,8 +298,6 @@ export default function CommandBar({
             <button
               className={`tool ${rec ? "rec" : ""}`}
               onClick={rec ? () => void stopRec() : startRec}
-              onPointerEnter={() => void loadWhisper(langRef.current).catch(() => null)}
-              onFocus={() => void loadWhisper(langRef.current).catch(() => null)}
               disabled={busy || starting}
             >
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
@@ -414,11 +306,6 @@ export default function CommandBar({
               </svg>
               {rec ? "Stop & plan" : starting ? "Starting mic…" : "Speak"}
             </button>
-            {!rec && (
-              <button className="tool" onClick={pickLang} title="Language you will speak in" aria-label={`Speaking language: ${lang === "hindi" ? "Hindi" : "English"}. Click to switch.`}>
-                {lang === "hindi" ? "हिन्दी" : "English"}
-              </button>
-            )}
             <button className="tool" onClick={() => fileInput.current?.click()} disabled={busy || rec} title="PDF, TXT or MD, up to 10 MB">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
                 <path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />

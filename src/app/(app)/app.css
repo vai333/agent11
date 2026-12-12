@@ -142,10 +142,10 @@ html:has(.shell), body:has(.shell) { height: auto; overflow: visible; background
 .composer-input { width: 100%; border: 0; outline: 0; resize: none; font: inherit; font-size: 20px; line-height: 1.45; background: transparent; color: var(--ink); min-height: 88px; }
 .composer-input::placeholder { color: var(--faint); }
 .composer-rec { display: flex; align-items: center; gap: 14px; min-height: 88px; }
-.rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); animation: blinkr 1.2s ease-in-out infinite; will-change: opacity; }
-@keyframes blinkr { 50% { opacity: 0.25; } }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: blinkr 2.4s ease-in-out infinite; will-change: opacity; }
+@keyframes blinkr { 50% { opacity: 0.45; } }
 .rec-time { font-size: 15px; font-weight: 600; color: var(--bad); min-width: 84px; }
-.composer-wave { flex: 1; height: 56px; }
+.composer-wave { flex: 1; height: 48px; }
 .composer-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .tool { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); transition: background-color 0.35s var(--ease), color 0.35s var(--ease); }
@@ -335,9 +335,14 @@ html:has(.shell), body:has(.shell) { height: auto; overflow: visible; background
   .dots i, .rec-dot, .dot.live::after, .status.live i, .skeleton::after { animation: none; }
 }
 
-.live-caption { margin-top: 10px; min-height: 2.9em; font-size: 20px; line-height: 1.45; color: var(--ink); transition: opacity 0.3s; }
+.live-caption { margin-top: 8px; font-size: 14px; }
 .rec-time b { font-weight: 700; }
 
 /* skip rendering work for cards that are far off screen */
 .batch { content-visibility: auto; contain-intrinsic-size: auto 260px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* briefings filters */
+.filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.filters select, .filters input { font: inherit; font-size: 13px; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: color-mix(in srgb, #fff 55%, transparent); color: var(--ink); outline: none; transition: border-color 0.3s; }
+.filters select:focus, .filters input:focus { border-color: var(--ink); }
