@@ -79,6 +79,16 @@ export class Narrator {
     return this.ctx?.currentTime ?? 0;
   }
 
+  /** True when the audio clock is actually advancing (false if the browser blocked audio). */
+  async ensureRunning(): Promise<boolean> {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    try {
+      await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 800))]);
+    } catch {}
+    return ctx.state === "running";
+  }
+
   private meter() {
     const a = this.analyser;
     if (!a) return;

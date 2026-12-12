@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { CHAPTERS, STORY, TONES, TIMINGS, chapterAudio, plain, storyAudio, tokens } from "@/lib/story";
 import { BEAT, Narrator } from "@/lib/narrator";
@@ -37,6 +38,7 @@ function SoundButton({ muted, onClick }: { muted: boolean; onClick: () => void }
 }
 
 export default function Experience() {
+  const router = useRouter();
   const [stage, setStage] = useState<Stage>("intro");
   const [ringPhase, setRingPhase] = useState<RingPhase>("intro");
   const [scene, setScene] = useState(-1);
@@ -70,7 +72,10 @@ export default function Experience() {
       document.documentElement.classList.toggle("is-talking", v > 0.08);
     };
     narrator.current = n;
-    return () => n.dispose();
+    return () => {
+      run.current++;
+      n.dispose();
+    };
   }, []);
 
   /* ---------- intro text appears once the bowl settles ---------- */
@@ -112,6 +117,11 @@ export default function Experience() {
 
     await n.init(preload());
     if (!alive()) return;
+    if (!(await n.ensureRunning())) {
+      // audio was blocked by the browser: skip the timed story rather than hang
+      goHome(0);
+      return;
+    }
 
     // 0s: riser under the ring dive, 3.3s: the bed slams in on the downbeat
     const t0 = n.now + 0.05;
@@ -139,12 +149,12 @@ export default function Experience() {
     gsap.set(".flash-words", { opacity: 0 });
     gsap.fromTo(".name-wrap", { opacity: 0, scale: 1.18, filter: "blur(18px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 1.6, ease: "expo.out" });
     gsap.fromTo(".name-sub", { opacity: 0, letterSpacing: "1.2em" }, { opacity: 0.8, letterSpacing: "0.42em", duration: 2.2, ease: "expo.out", delay: 0.3 });
-    await sleep(700);
+    await sleep(350);
     if (!(await n.speak(storyAudio(s0), s0.say ?? "", 0.6)) || !alive()) return;
-    await sleep(900);
+    await sleep(350);
     n.bed(0.8, 0.4);
     gsap.to(".name-wrap, .name-sub", { opacity: 0, filter: "blur(10px)", duration: 0.45, ease: "power2.in" });
-    await sleep(450);
+    await sleep(250);
 
     // narration scenes: every word flashes in exactly as it is spoken
     for (let i = 1; i < STORY.length; i++) {
@@ -162,7 +172,8 @@ export default function Experience() {
           : times.length
             ? times[Math.round((k * (times.length - 1)) / Math.max(1, words.length - 1))]
             : k * 0.33;
-      gsap.set(`.scene-${i} .tl`, { opacity: 1 });
+      const tls = gsap.utils.toArray<HTMLElement>(`.scene-${i} .tl`);
+      if (tls.length) gsap.set(tls, { opacity: 1 });
       let shown = 0;
       let stopLoop = false;
       const loop = () => {
@@ -191,9 +202,9 @@ export default function Experience() {
       if (!ok || !alive()) return;
       gsap.set(words, { opacity: 1, scale: 1, filter: "blur(0px)" });
       n.bed(0.8, 0.5);
-      await sleep(i === STORY.length - 1 ? 800 : 280);
+      await sleep(i === STORY.length - 1 ? 500 : 120);
       await new Promise<void>((r) =>
-        gsap.to(`.scene-${i} .twi, .scene-${i} .tl`, { opacity: 0, filter: "blur(8px)", duration: 0.3, ease: "power2.in", onComplete: () => r() }),
+        gsap.to(gsap.utils.toArray(`.scene-${i} .twi, .scene-${i} .tl`), { opacity: 0, filter: "blur(8px)", duration: 0.22, ease: "power2.in", onComplete: () => r() }),
       );
     }
     if (!alive()) return;
@@ -210,6 +221,12 @@ export default function Experience() {
     setStage("story");
     setRingPhase("story");
     void playStory();
+  };
+
+  const toCommand = () => {
+    run.current++;
+    narrator.current?.stop();
+    router.push("/command");
   };
 
   const skip = async () => {
@@ -362,6 +379,7 @@ export default function Experience() {
             <button className="pill" onClick={start}>
               <span className="pill-in" data-t="Start experience">Start experience</span>
             </button>
+            <button className="link skip-cc" onClick={toCommand}>Skip to Command Center →</button>
           </section>
           <div className="bottom-bar intro-bar">
             <button className="link" onClick={() => setMenu(true)}>See chapters</button>
@@ -406,8 +424,8 @@ export default function Experience() {
             )}
           </section>
           <div className="bottom-bar">
-            <button className="link" onClick={skip}>Skip</button>
-            <span />
+            <button className="link" onClick={skip}>Skip intro</button>
+            <button className="link" onClick={toCommand}>Skip to Command Center →</button>
             <SoundButton muted={muted} onClick={toggleMute} />
           </div>
         </>

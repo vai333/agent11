@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { api, type Contact } from "@/lib/client";
+import { byDay, fmtDur, totals, type SavingTask } from "@/lib/savings";
 import CommandBar, { type PlanResult } from "./CommandBar";
 import PlanReview from "./PlanReview";
 import Feed from "./Feed";
@@ -15,10 +17,17 @@ export default function CommandCenter() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [plan, setPlan] = useState<PlanResult | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [saved, setSaved] = useState(0);
 
   useEffect(() => {
     api<{ contacts: Contact[] }>("/api/contacts").then((d) => setContacts(d.contacts)).catch(() => null);
   }, []);
+
+  useEffect(() => {
+    api<{ tasks: SavingTask[] }>("/api/stats")
+      .then((d) => setSaved(totals(byDay(d.tasks, 7)).saved))
+      .catch(() => null);
+  }, [refreshKey]);
 
   const onPlanned = useCallback(async (r: PlanResult) => {
     if (r.requireConfirm) {
@@ -27,7 +36,7 @@ export default function CommandCenter() {
     }
     try {
       await api("/api/dispatch", { method: "POST", body: JSON.stringify({ batchId: r.batch.id }) });
-      toast.success(`Dialing ${r.batch.tasks.length} in parallel`);
+      toast.success(`Calling ${r.batch.tasks.length} ${r.batch.tasks.length === 1 ? "person" : "people"} now`);
       setRefreshKey((k) => k + 1);
     } catch (e) {
       toast.error((e as Error).message);
@@ -45,21 +54,14 @@ export default function CommandCenter() {
     }
   };
 
-  const first = profile?.fullName?.split(" ")[0];
+  const first = profile?.fullName && profile.fullName !== "Executive User" ? profile.fullName.split(" ")[0] : "";
 
   return (
     <div className="page">
-      <section className="hero-cmd">
-        <p className="eyebrow">Command center</p>
-        <h1 className="display h-xl">
-          Who do you need
-          <br />
-          answers from{first && first !== "Executive" ? `, ${first}` : ""}?
-        </h1>
-        <p className="lede-sm muted">
-          Speak or type once. Agent11 calls everyone you mention at the same time, in your voice, and brings back the answers.
-        </p>
-      </section>
+      <header className="page-head">
+        <h1 className="h1">{first ? `${first}, what do you need today?` : "What do you need today?"}</h1>
+        <p className="lead">Say who to call and what to ask. Agent11 calls everyone at once, in your voice, and brings back the answers.</p>
+      </header>
 
       <CommandBar contacts={contacts} preselect={params.get("to")} onPlanned={onPlanned} />
 
@@ -77,6 +79,16 @@ export default function CommandCenter() {
             setRefreshKey((k) => k + 1);
           }}
         />
+      )}
+
+      {saved > 0.5 && !plan && (
+        <Link href="/insights" className="teaser">
+          <span aria-hidden>⏱</span>
+          <span>
+            You&apos;ve saved <strong>{fmtDur(saved)}</strong> in the last 7 days
+          </span>
+          <em>See how →</em>
+        </Link>
       )}
 
       <Feed compact refreshKey={refreshKey} />

@@ -20,8 +20,8 @@ export const useProfile = () => useContext(ProfileCtx);
 const NAV = [
   { href: "/command", label: "Command" },
   { href: "/briefings", label: "Briefings" },
+  { href: "/insights", label: "Time saved" },
   { href: "/contacts", label: "Inner Circle" },
-  { href: "/setup", label: "Setup" },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -59,44 +59,39 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ProfileCtx.Provider value={{ profile, integrations, webhookUrl, refresh, save }}>
       <div className="shell">
-        <header className="shell-top">
-          <Link href="/" className="shell-logo">
-            <span className="logo-small">Executive voice proxy</span>
-            <span className="display logo-big">Agent11</span>
-          </Link>
-          <nav className="shell-nav">
-            {NAV.map((n) => (
-              <Link key={n.href} href={n.href} className={path?.startsWith(n.href) ? "on" : ""}>
-                {n.label}
-              </Link>
-            ))}
-          </nav>
-          <Link href="/setup" className={`mode-badge ${sim ? "sim" : "live"}`}>
-            <i />
-            {sim ? "Simulation" : "Live calls"}
-          </Link>
+        <header className="top">
+          <div className="top-in">
+            <Link href="/" className="wordmark" aria-label="Agent11 home">
+              Agent<span>11</span>
+            </Link>
+            <nav className="tabs-nav" aria-label="Main">
+              {NAV.map((n) => (
+                <Link key={n.href} href={n.href} className={path?.startsWith(n.href) ? "on" : ""} aria-current={path?.startsWith(n.href) ? "page" : undefined}>
+                  {n.label}
+                </Link>
+              ))}
+            </nav>
+            <Link href="/setup" className={`setup-link ${path?.startsWith("/setup") ? "on" : ""}`}>
+              <span className={`dot ${sim ? "sim" : "live"}`} />
+              {sim ? "Simulation" : "Live"} · Setup
+            </Link>
+          </div>
         </header>
 
         {dbError && (
-          <div className="banner bad">
-            Can&apos;t reach the database: {dbError}. Check <code>DATABASE_URL</code>.
-          </div>
-        )}
-        {integrations && !integrations.gemini && (
-          <div className="banner">
-            Running on the built-in rule planner. Add <code>GEMINI_API_KEY</code> for voice commands, PDF briefs and realistic simulated calls.{" "}
-            <Link href="/setup">Setup →</Link>
+          <div className="notice bad">
+            Can&apos;t reach the database. Check <code>DATABASE_URL</code>.
           </div>
         )}
         {liveMissing && (
-          <div className="banner bad">
-            Live mode is on but ElevenLabs isn&apos;t fully configured, so calls will fail. <Link href="/setup">Finish setup →</Link>
+          <div className="notice bad">
+            Live calls are on, but ElevenLabs isn&apos;t fully connected yet. <Link href="/setup">Finish setup</Link>
           </div>
         )}
 
-        <main className="shell-main">{children}</main>
+        <main className="main">{children}</main>
         {profile && !profile.onboardingCompleted && <Onboarding />}
-        <Toaster position="bottom-right" toastOptions={{ className: "toast" }} />
+        <Toaster position="bottom-center" toastOptions={{ className: "toast" }} />
       </div>
     </ProfileCtx.Provider>
   );

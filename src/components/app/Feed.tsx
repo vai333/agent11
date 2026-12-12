@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
-import { api, isActive, mmss, STATUS, toneOf, when, type Batch, type Task } from "@/lib/client";
+import { api, isActive, mmss, STATUS, when, type Batch, type Task } from "@/lib/client";
 
 const FILTERS = [
   { key: "all", label: "All", q: "" },
-  { key: "active", label: "Active", q: "?status=QUEUED,DIALING,IN_PROGRESS" },
+  { key: "active", label: "In progress", q: "?status=QUEUED,DIALING,IN_PROGRESS" },
   { key: "answered", label: "Answered", q: "?status=COMPLETED" },
-  { key: "explain", label: "Explain mode", q: "?mode=EXPLAIN" },
 ];
+
+const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("");
 
 function Transcript({ turns }: { turns: Task["transcriptJson"] }) {
   if (!turns?.length) return <p className="muted small">No transcript yet.</p>;
@@ -17,10 +19,11 @@ function Transcript({ turns }: { turns: Task["transcriptJson"] }) {
     <div className="transcript">
       {turns.map((t, i) => (
         <div key={i} className={`bubble ${t.role}`}>
-          <span className="mono">
-            {t.role === "agent" ? "Agent11" : "Them"} {t.time_in_call_secs != null && `· ${mmss(t.time_in_call_secs)}`}
-          </span>
-          <p>{t.message}</p>
+          <small>
+            {t.role === "agent" ? "Agent11" : "Them"}
+            {t.time_in_call_secs != null && ` · ${mmss(t.time_in_call_secs)}`}
+          </small>
+          {t.message}
         </div>
       ))}
     </div>
@@ -36,7 +39,7 @@ function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName
     setBusy(kind);
     try {
       await api(`/api/tasks/${t.id}/${kind}`, { method: "POST" });
-      toast.success(kind === "sync" ? "Status synced" : `Redialing ${t.contact.name.split(" ")[0]}`);
+      toast.success(kind === "sync" ? "Updated" : `Calling ${t.contact.name.split(" ")[0]} again`);
       onChange();
     } catch (e) {
       toast.error((e as Error).message);
@@ -45,63 +48,54 @@ function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName
     }
   };
 
+  const label = st.tone === "live" ? (t.status === "IN_PROGRESS" ? "On the call" : "Calling") : st.label;
+
   return (
-    <article className={`brief-card tone-${toneOf(t.contact.role)} st-${st.tone}`}>
-      <div className="row-between wrap">
-        <div className="row-gap">
-          <h3 className="display-sm">{t.contact.name}</h3>
-          <span className="role-badge">{t.contact.role}</span>
-          <span className={`mode mode-${t.mode.toLowerCase()}`}>{t.mode}</span>
+    <article className={`ans ${st.tone === "live" ? "live" : ""}`}>
+      <div className="ans-head">
+        <span className="avatar">{initials(t.contact.name)}</span>
+        <div className="who">
+          <strong>{t.contact.name}</strong>
+          <span>{t.contact.role}</span>
         </div>
-        <span className={`status-pill ${st.tone}`}>
+        <span className={`status ${st.tone}`}>
           <i />
-          {st.label}
-          {t.isSimulated && <em>sim</em>}
+          {label}
         </span>
       </div>
 
-      <div className="qa-split">
-        <div className="qa-asked">
-          <span className="mono muted">{t.mode === "EXPLAIN" ? "You assigned" : "You asked"}</span>
-          <p>{t.questionOrTopic}</p>
-          {docName && t.mode === "EXPLAIN" && <span className="chip file small">📄 {docName}</span>}
-        </div>
-        <div className={`qa-got ${t.extractedAnswer ? "has" : ""}`}>
-          <span className="mono">{t.mode === "EXPLAIN" ? "Outcome" : "Received answer"}</span>
-          {t.extractedAnswer ? (
-            <p className="answer">{t.extractedAnswer}</p>
-          ) : t.errorMessage ? (
-            <p className="err">{t.errorMessage}</p>
-          ) : isActive(t.status) ? (
-            <p className="waiting">
-              <span className="dots"><i /><i /><i /></span> {t.status === "IN_PROGRESS" ? "In conversation" : "Ringing"}
-            </p>
-          ) : (
-            <p className="muted">Waiting for the call result.</p>
-          )}
-        </div>
-      </div>
+      <p className="ans-q">
+        <b>{t.mode === "EXPLAIN" ? "Explain:" : "Asked:"}</b> {t.questionOrTopic}
+        {docName && t.mode === "EXPLAIN" && ` (${docName})`}
+      </p>
 
-      <div className="card-foot">
-        <span className="mono">{mmss(t.durationSecs)}</span>
-        <span className="mono muted">{when(t.createdAt)}</span>
+      {t.extractedAnswer ? (
+        <p className="ans-a">{t.extractedAnswer}</p>
+      ) : t.errorMessage ? (
+        <p className="ans-a err">{t.errorMessage}</p>
+      ) : (
+        <p className="ans-a wait">
+          <span className="dots"><i /><i /><i /></span>
+          {isActive(t.status) ? "Waiting for the answer…" : "No answer yet."}
+        </p>
+      )}
+
+      <div className="ans-foot">
+        <span>{t.durationSecs != null ? `${mmss(t.durationSecs)} · ` : ""}{when(t.createdAt)}{t.isSimulated ? " · simulated" : ""}</span>
         <span className="grow" />
-        <button className="link-btn" onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide transcript" : "View transcript"}
-        </button>
-        {(isActive(t.status) || t.status === "COMPLETED") && !t.isSimulated && (
-          <button className="link-btn" onClick={() => act("sync")} disabled={!!busy}>
-            {busy === "sync" ? "Syncing…" : "Sync status"}
+        {t.transcriptJson?.length ? (
+          <button className="btn ghost sm" onClick={() => setOpen((o) => !o)}>
+            {open ? "Hide transcript" : "Transcript"}
           </button>
-        )}
-        {isActive(t.status) && t.isSimulated && (
-          <button className="link-btn" onClick={() => act("sync")} disabled={!!busy}>
-            {busy === "sync" ? "Syncing…" : "Sync status"}
+        ) : null}
+        {isActive(t.status) && !t.isSimulated && (
+          <button className="btn ghost sm" onClick={() => act("sync")} disabled={!!busy} title="Fetch the latest result from ElevenLabs">
+            {busy === "sync" ? "Checking…" : "Refresh"}
           </button>
         )}
         {!isActive(t.status) && (
-          <button className="link-btn" onClick={() => act("retry")} disabled={!!busy}>
-            {busy === "retry" ? "Dialing…" : "Redial"}
+          <button className="btn ghost sm" onClick={() => act("retry")} disabled={!!busy}>
+            {busy === "retry" ? "Calling…" : "Call again"}
           </button>
         )}
       </div>
@@ -119,7 +113,7 @@ export default function Feed({ compact = false, refreshKey = 0 }: { compact?: bo
     try {
       const q = FILTERS.find((f) => f.key === filter)?.q ?? "";
       const d = await api<{ batches: Batch[] }>(`/api/tasks${q}`);
-      setBatches(compact ? d.batches.slice(0, 4) : d.batches);
+      setBatches(compact ? d.batches.slice(0, 3) : d.batches);
       return d.batches.some((b) => b.tasks.some((t) => isActive(t.status)));
     } catch {
       return false;
@@ -143,20 +137,29 @@ export default function Feed({ compact = false, refreshKey = 0 }: { compact?: bo
   const activeCount = batches?.reduce((n, b) => n + b.tasks.filter((t) => isActive(t.status)).length, 0) ?? 0;
 
   return (
-    <section className="feed">
-      <div className="feed-head">
-        <div>
-          <p className="eyebrow">{activeCount ? `${activeCount} call${activeCount > 1 ? "s" : ""} in flight` : "Live intelligence"}</p>
-          <h2 className="display h-md">{compact ? "Latest briefings" : "Briefings"}</h2>
-        </div>
-        {!compact && (
-          <div className="tabs">
-            {FILTERS.map((f) => (
-              <button key={f.key} className={filter === f.key ? "on" : ""} onClick={() => setFilter(f.key)}>
-                {f.label}
-              </button>
-            ))}
-          </div>
+    <section className={compact ? "feed" : ""} aria-label="Answers">
+      <div className="section-head">
+        {compact ? (
+          <>
+            <div>
+              <h2 className="h2">Latest answers</h2>
+              {activeCount > 0 && <p className="muted small">{activeCount} {activeCount === 1 ? "call" : "calls"} in progress</p>}
+            </div>
+            <Link href="/briefings" className="btn ghost sm">
+              See all →
+            </Link>
+          </>
+        ) : (
+          <>
+            <div className="segment" role="tablist">
+              {FILTERS.map((f) => (
+                <button key={f.key} className={filter === f.key ? "on" : ""} onClick={() => setFilter(f.key)} role="tab" aria-selected={filter === f.key}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            {activeCount > 0 && <p className="muted small">{activeCount} {activeCount === 1 ? "call" : "calls"} in progress</p>}
+          </>
         )}
       </div>
 
@@ -164,18 +167,17 @@ export default function Feed({ compact = false, refreshKey = 0 }: { compact?: bo
         <div className="skeleton" />
       ) : !batches.length ? (
         <div className="empty">
-          <p className="display-sm">No briefings yet.</p>
-          <p className="muted">Give Agent11 a command above. Answers land here as each call ends.</p>
+          <p className="h3">No answers yet</p>
+          <p className="muted">Give Agent11 a command above. Each answer appears here as soon as the call ends.</p>
         </div>
       ) : (
         batches.map((b) => (
           <div key={b.id} className="batch">
             <div className="batch-head">
-              <span className="mono">{when(b.createdAt)}</span>
-              <span className="mono muted">{b.inputType}</span>
               {b.rawCommandText && <p className="batch-cmd">“{b.rawCommandText}”</p>}
+              <p className="batch-meta">{when(b.createdAt)}</p>
             </div>
-            <div className="batch-cards">
+            <div className="ans-list">
               {b.tasks.map((t) => (
                 <Card key={t.id} t={t} onChange={() => void load()} docName={b.documentName} />
               ))}

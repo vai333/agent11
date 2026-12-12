@@ -39,33 +39,26 @@
       "id": "s03",
       "kind": "line",
       "tone": "pink",
-      "text": "And from the people at home, who **matter most.**",
+      "text": "And the people at home, who **matter most.**",
       "voice": "narrator"
     },
     {
       "id": "s04",
-      "kind": "line",
-      "tone": "lavender",
-      "text": "Every answer costs you a **call.** An email. A wait.",
-      "voice": "narrator"
-    },
-    {
-      "id": "s05",
       "kind": "line",
       "tone": "mint",
       "text": "What if you said it **once?**",
       "voice": "narrator"
     },
     {
-      "id": "s06",
+      "id": "s05",
       "kind": "quote",
       "tone": "ink",
-      "text": "“Call **Abhinav** for the case update. Ask the **CFO** about last week's outage. And have **marketing** explain the sales dip.”",
-      "say": "Call Abhinav for the case update. Ask the CFO about last week's outage. And have marketing explain the sales dip.",
+      "text": "“Call **Abhinav** for the case update. Ask the **CFO** about the outage. Have **marketing** explain the sales dip.”",
+      "say": "Call Abhinav for the case update. Ask the CFO about the outage. Have marketing explain the sales dip.",
       "voice": "client"
     },
     {
-      "id": "s07",
+      "id": "s06",
       "kind": "line",
       "tone": "blue",
       "text": "Agent11 calls **all three.** At the same time. In your voice.",
@@ -73,28 +66,21 @@
       "voice": "narrator"
     },
     {
+      "id": "s07",
+      "kind": "line",
+      "tone": "lavender",
+      "text": "It asks the follow-up. And brings back only what you **need to know.**",
+      "voice": "narrator"
+    },
+    {
       "id": "s08",
       "kind": "line",
-      "tone": "peach",
-      "text": "It listens. It asks the **follow-up.**",
+      "tone": "pink",
+      "text": "For the CEO. The surgeon. The child **far from home.**",
       "voice": "narrator"
     },
     {
       "id": "s09",
-      "kind": "line",
-      "tone": "lavender",
-      "text": "And brings back only what you **need to know.**",
-      "voice": "narrator"
-    },
-    {
-      "id": "s10",
-      "kind": "line",
-      "tone": "pink",
-      "text": "For the CEO between board meetings. The surgeon between operations. The child **far from home.**",
-      "voice": "narrator"
-    },
-    {
-      "id": "s11",
       "kind": "line",
       "tone": "mint",
       "text": "One channel, to **everyone** who matters.",

@@ -48,12 +48,14 @@ export default function ContactForm({
   id,
   onSaved,
   onCancel,
+  onDelete,
   compact = false,
 }: {
   initial: ContactDraft;
   id?: string;
   onSaved: (c: Contact) => void;
   onCancel?: () => void;
+  onDelete?: () => void;
   compact?: boolean;
 }) {
   const [d, setD] = useState(initial);
@@ -97,99 +99,108 @@ export default function ContactForm({
   };
 
   return (
-    <div className={`cform ${compact ? "compact" : ""}`}>
-      <div className="grid2">
-        <label className={`field ${err.field === "name" ? "bad" : ""}`}>
-          <span>Name</span>
-          <input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Abhinav Rao" />
-        </label>
-        <label className={`field ${err.field === "role" ? "bad" : ""}`}>
-          <span>Role / relationship</span>
-          <input list="roles" value={d.role} onChange={(e) => set({ role: e.target.value })} onBlur={(e) => ROLE_ALIASES[e.target.value] && pickRole(e.target.value)} placeholder="Legal Counsel, Mother…" />
-          <datalist id="roles">
-            {ROLES.map((r) => (
-              <option key={r} value={r} />
-            ))}
-          </datalist>
-        </label>
-      </div>
-      <div className="role-quick">
-        {ROLES.slice(0, 9).map((r) => (
-          <button key={r} className={`chip-btn ${d.role === r ? "on" : ""}`} onClick={() => pickRole(r)} type="button">
-            {r}
-          </button>
-        ))}
-      </div>
-      <div className="grid2">
-        <label className={`field ${err.field === "phoneNumber" ? "bad" : ""}`}>
-          <span>Phone (E.164)</span>
-          <input
-            className="mono-in"
-            value={d.phoneNumber}
-            onChange={(e) => set({ phoneNumber: e.target.value })}
-            onBlur={(e) => set({ phoneNumber: normalisePhone(e.target.value) })}
-            placeholder="+91 98XXXXXXXX"
-            inputMode="tel"
-          />
-          <em className="help">A 10-digit Indian mobile gets +91 automatically.</em>
-        </label>
-        <label className="field">
-          <span>Preferred language</span>
-          <select value={d.preferredLanguage} onChange={(e) => set({ preferredLanguage: e.target.value })}>
-            {LANGS.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="field">
-        <span>Nicknames Agent11 should recognise</span>
-        <div className="alias-row">
-          {d.aliases.map((a) => (
-            <span key={a} className="chip">
-              {a}
-              <button type="button" onClick={() => set({ aliases: d.aliases.filter((x) => x !== a) })} aria-label={`Remove ${a}`}>
-                ✕
-              </button>
-            </span>
-          ))}
-          <input
-            value={alias}
-            onChange={(e) => setAlias(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === ",") {
-                e.preventDefault();
-                addAlias();
-              }
-            }}
-            onBlur={addAlias}
-            placeholder="Add nickname, press Enter"
-          />
-        </div>
+    <div className="stack">
+      <label className={`field ${err.field === "name" ? "bad" : ""}`}>
+        <span>Name</span>
+        <input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Abhinav Rao" autoComplete="off" />
       </label>
+
+      <div className="field">
+        <span>Who are they to you?</span>
+        <input list="roles" value={d.role} onChange={(e) => set({ role: e.target.value })} onBlur={(e) => ROLE_ALIASES[e.target.value] && pickRole(e.target.value)} placeholder="Legal Counsel, CFO, Mother…" aria-label="Role" />
+        <datalist id="roles">
+          {ROLES.map((r) => (
+            <option key={r} value={r} />
+          ))}
+        </datalist>
+        <div className="role-pick">
+          {ROLES.slice(0, 8).map((r) => (
+            <button key={r} className={d.role === r ? "on" : ""} onClick={() => pickRole(r)} type="button">
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <label className={`field ${err.field === "phoneNumber" ? "bad" : ""}`}>
+        <span>Phone number</span>
+        <input
+          className="mono-in"
+          value={d.phoneNumber}
+          onChange={(e) => set({ phoneNumber: e.target.value })}
+          onBlur={(e) => set({ phoneNumber: normalisePhone(e.target.value) })}
+          placeholder="98123 45678"
+          inputMode="tel"
+        />
+        <em className="help">+91 is added automatically to 10-digit Indian numbers.</em>
+      </label>
+
       {!compact && (
-        <>
-          <label className="field">
-            <span>Tone & etiquette</span>
-            <input value={d.toneNotes} onChange={(e) => set({ toneNotes: e.target.value })} placeholder="Warm, always 'Aap', under a minute" />
-          </label>
-          <label className="field">
-            <span>Context (helps tailor questions and explanations)</span>
-            <textarea rows={2} value={d.contextNotes} onChange={(e) => set({ contextNotes: e.target.value })} placeholder="Handles the Mehra arbitration" />
-          </label>
-        </>
+        <details className="more">
+          <summary>More options</summary>
+          <div className="stack">
+            <label className="field">
+              <span>Language they prefer</span>
+              <select value={d.preferredLanguage} onChange={(e) => set({ preferredLanguage: e.target.value })}>
+                {LANGS.map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
+              </select>
+            </label>
+            <div className="field">
+              <span>
+                Nicknames <small>so “my lawyer” or “Mummy” finds them</small>
+              </span>
+              <div className="alias-box">
+                {d.aliases.map((a) => (
+                  <span key={a} className="chip">
+                    {a}
+                    <button type="button" onClick={() => set({ aliases: d.aliases.filter((x) => x !== a) })} aria-label={`Remove ${a}`}>
+                      ✕
+                    </button>
+                  </span>
+                ))}
+                <input
+                  value={alias}
+                  onChange={(e) => setAlias(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      addAlias();
+                    }
+                  }}
+                  onBlur={addAlias}
+                  placeholder="Add a nickname and press Enter"
+                  aria-label="Add nickname"
+                />
+              </div>
+            </div>
+            <label className="field">
+              <span>How should Agent11 speak to them?</span>
+              <input value={d.toneNotes} onChange={(e) => set({ toneNotes: e.target.value })} placeholder="Warm, always 'Aap', under a minute" />
+            </label>
+            <label className="field">
+              <span>Anything it should know?</span>
+              <textarea rows={2} value={d.contextNotes} onChange={(e) => set({ contextNotes: e.target.value })} placeholder="Handles the Mehra arbitration" />
+            </label>
+          </div>
+        </details>
       )}
-      {err.msg && <p className="form-err">{err.msg}</p>}
+
+      {err.msg && <p className="form-err" role="alert">{err.msg}</p>}
       <div className="form-actions">
+        {onDelete && (
+          <button className="btn ghost danger" onClick={onDelete} type="button" style={{ marginRight: "auto" }}>
+            Delete
+          </button>
+        )}
         {onCancel && (
-          <button className="link-btn" onClick={onCancel} type="button">
+          <button className="btn ghost" onClick={onCancel} type="button">
             Cancel
           </button>
         )}
-        <button className="pill solid" onClick={save} disabled={busy} type="button">
-          <span className="pill-in" data-t={busy ? "Saving…" : id ? "Save changes" : "Add to Inner Circle"}>
-            {busy ? "Saving…" : id ? "Save changes" : "Add to Inner Circle"}
-          </span>
+        <button className="btn primary" onClick={save} disabled={busy} type="button">
+          {busy ? "Saving…" : id ? "Save" : "Add person"}
         </button>
       </div>
     </div>

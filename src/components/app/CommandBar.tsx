@@ -7,8 +7,12 @@ import { api, type Batch, type Contact } from "@/lib/client";
 const EXAMPLES = [
   "Call Abhinav for the case update, ask the CFO about last week's outage, and have marketing explain the sales dip.",
   "Mummy ko pucho khane mein kya bana hai aur papa ka evening plan jaan lo.",
-  "Explain the attached term sheet to Papa in simple Hindi.",
   "Ask Meera what the outage cost us and when the fix ships.",
+];
+const SUGGESTIONS = [
+  { label: "Case update from my lawyer", text: "Call my lawyer and ask for the latest update on the case." },
+  { label: "Ask the CFO and marketing", text: "Ask the CFO about last week's outage, and have marketing explain the sales dip." },
+  { label: "Check in with family", text: "Mummy ko pucho khane mein kya bana hai aur papa ka evening plan jaan lo." },
 ];
 const MAX = 10 * 1024 * 1024;
 
@@ -158,82 +162,92 @@ export default function CommandBar({
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
+  const empty = !text.trim() && !file && !rec;
   return (
-    <div
-      className={`cmd ${drag ? "drag" : ""} ${rec ? "recording" : ""}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDrag(true);
-      }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDrag(false);
-        takeFile(e.dataTransfer.files?.[0]);
-      }}
-    >
-      {rec ? (
-        <div className="cmd-rec">
-          <span className="rec-dot" />
-          <span className="mono">Listening · {secs.toFixed(1)}s</span>
-          <canvas ref={canvas} className="cmd-wave" />
-        </div>
-      ) : (
-        <textarea
-          className="cmd-input"
-          value={text}
-          rows={2}
-          placeholder={EXAMPLES[ex]}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
-          }}
-          disabled={busy}
-        />
-      )}
+    <>
+      <div
+        className={`composer ${drag ? "drag" : ""} ${rec ? "recording" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDrag(true);
+        }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          takeFile(e.dataTransfer.files?.[0]);
+        }}
+      >
+        {rec ? (
+          <div className="composer-rec">
+            <span className="rec-dot" />
+            <span className="rec-time">Listening {secs.toFixed(0)}s</span>
+            <canvas ref={canvas} className="composer-wave" />
+          </div>
+        ) : (
+          <textarea
+            className="composer-input"
+            value={text}
+            rows={3}
+            aria-label="Your command"
+            placeholder={EXAMPLES[ex]}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
+            }}
+            disabled={busy}
+          />
+        )}
 
-      {file && (
-        <div className="chips">
-          <span className="chip file">
-            📄 {file.name} <em className="mono">{(file.size / 1024).toFixed(0)} KB</em>
+        {file && (
+          <span className="attach">
+            📄 {file.name} ({(file.size / 1024).toFixed(0)} KB)
             <button onClick={() => setFile(null)} aria-label="Remove file">✕</button>
           </span>
-        </div>
-      )}
+        )}
 
-      {showPeople && (
-        <div className="people">
-          <span className="mono muted">{file ? "Who should this go to?" : "Include"}</span>
-          {contacts.map((c) => (
-            <button key={c.id} className={`person ${selected.includes(c.id) ? "on" : ""}`} onClick={() => toggle(c.id)}>
-              {c.name.split(" ")[0]} <em>{c.role}</em>
+        {showPeople && (
+          <div className="who-row">
+            <span className="label">{file ? "Send to:" : "Include:"}</span>
+            {contacts.map((c) => (
+              <button key={c.id} className={`who-chip ${selected.includes(c.id) ? "on" : ""}`} onClick={() => toggle(c.id)}>
+                {c.name.split(" ")[0]}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="composer-bar">
+          <div className="tools">
+            <button className={`tool ${rec ? "rec" : ""}`} onClick={rec ? stopRec : startRec} disabled={busy}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+              {rec ? "Stop & plan" : "Speak"}
+            </button>
+            <button className="tool" onClick={() => fileInput.current?.click()} disabled={busy || rec} title="PDF, TXT or MD, up to 10 MB">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" /></svg>
+              Attach file
+            </button>
+            <input ref={fileInput} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => takeFile(e.target.files?.[0])} />
+            <button className={`tool ${showPeople ? "on" : ""}`} onClick={() => setShowPeople((v) => !v)} disabled={rec}>
+              Choose people
+            </button>
+          </div>
+          <button className="btn primary" onClick={() => void submit()} disabled={busy || rec}>
+            {busy ? "Planning…" : "Plan calls →"}
+          </button>
+        </div>
+      </div>
+
+      {empty && (
+        <div className="suggest">
+          <span>Try:</span>
+          {SUGGESTIONS.map((s) => (
+            <button key={s.label} onClick={() => setText(s.text)}>
+              {s.label}
             </button>
           ))}
         </div>
       )}
-
-      <div className="cmd-actions">
-        <div className="cmd-left">
-          <button className="icon-btn" onClick={() => fileInput.current?.click()} title="Attach PDF, TXT or MD (max 10 MB)" disabled={busy || rec}>
-            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
-          </button>
-          <input ref={fileInput} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => takeFile(e.target.files?.[0])} />
-          <button className="link-btn" onClick={() => setShowPeople((s) => !s)}>
-            {showPeople ? "Hide people" : "Pick people"}
-          </button>
-          <span className="hint mono">⌘ + Enter to plan</span>
-        </div>
-        <div className="cmd-right">
-          <button className={`mic ${rec ? "on" : ""}`} onClick={rec ? stopRec : startRec} disabled={busy} aria-label={rec ? "Stop recording" : "Record a voice command"}>
-            {rec ? <span className="stop" /> : (
-              <svg viewBox="0 0 24 24" width="20" height="20"><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" /></svg>
-            )}
-          </button>
-          <button className="pill solid go" onClick={() => void submit()} disabled={busy || rec}>
-            <span className="pill-in" data-t={busy ? "Planning…" : "Plan calls"}>{busy ? "Planning…" : "Plan calls"}</span>
-          </button>
-        </div>
-      </div>
-    </div>
+    </>
   );
 }
