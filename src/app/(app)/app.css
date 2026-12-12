@@ -292,3 +292,6 @@
 @media (prefers-reduced-motion: reduce) {
   .dots i, .rec-dot, .dot.live, .status.live i, .skeleton { animation: none; }
 }
+
+.live-caption { margin-top: 10px; min-height: 2.9em; font-size: 20px; line-height: 1.45; color: var(--ink); }
+.rec-time b { font-weight: 700; }
