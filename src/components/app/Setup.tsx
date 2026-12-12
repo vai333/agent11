@@ -34,7 +34,7 @@ function Toggle({ on, onChange, label, help, disabled }: { on: boolean; onChange
 }
 
 export default function Setup() {
-  const { profile, integrations, webhookUrl, save } = useProfile();
+  const { profile, integrations, webhookUrl, live, save } = useProfile();
   const [f, setF] = useState({ fullName: "", voiceId: "", agentId: "", phoneNumberId: "" });
   const [busy, setBusy] = useState(false);
 
@@ -125,6 +125,11 @@ export default function Setup() {
             </div>
           ))}
         </div>
+        {live && (
+          <p className="small">
+            <strong>Live call budget:</strong> {live.usedMin} of {live.budgetMin} minutes used. Calls stop being placed when it runs out.
+          </p>
+        )}
         <p className="muted small">Keys live in the server environment and never reach the browser.</p>
       </section>
 

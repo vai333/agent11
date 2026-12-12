@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { prisma, getProfile } from "@/lib/server/prisma";
 import { integrationStatus, env } from "@/lib/server/env";
 import { ProfileInput } from "@/lib/validators";
+import { liveBudget } from "@/lib/server/calls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 async function payload() {
   const profile = await getProfile();
-  return { profile, integrations: integrationStatus(profile), webhookUrl: `${env.appUrl()}/api/webhooks/elevenlabs` };
+  const b = await liveBudget().catch(() => null);
+  const live = b && b.budgetSecs != null ? { budgetMin: b.budgetSecs / 60, usedMin: Math.round((b.usedSecs / 60) * 10) / 10 } : null;
+  return { profile, integrations: integrationStatus(profile), webhookUrl: `${env.appUrl()}/api/webhooks/elevenlabs`, live };
 }
 
 export async function GET() {

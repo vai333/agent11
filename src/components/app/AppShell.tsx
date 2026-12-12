@@ -11,10 +11,11 @@ type Ctx = {
   profile: Profile | null;
   integrations: Integrations | null;
   webhookUrl: string;
+  live: { budgetMin: number; usedMin: number } | null;
   refresh: () => Promise<void>;
   save: (p: Partial<Profile>) => Promise<void>;
 };
-const ProfileCtx = createContext<Ctx>({ profile: null, integrations: null, webhookUrl: "", refresh: async () => {}, save: async () => {} });
+const ProfileCtx = createContext<Ctx>({ profile: null, integrations: null, webhookUrl: "", live: null, refresh: async () => {}, save: async () => {} });
 export const useProfile = () => useContext(ProfileCtx);
 
 const NAV = [
@@ -29,14 +30,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
   const [webhookUrl, setWebhookUrl] = useState("");
+  const [live, setLive] = useState<{ budgetMin: number; usedMin: number } | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const d = await api<{ profile: Profile; integrations: Integrations; webhookUrl: string }>("/api/profile");
+      const d = await api<{ profile: Profile; integrations: Integrations; webhookUrl: string; live: { budgetMin: number; usedMin: number } | null }>("/api/profile");
       setProfile(d.profile);
       setIntegrations(d.integrations);
       setWebhookUrl(d.webhookUrl);
+      setLive(d.live);
       setDbError(null);
     } catch (e) {
       setDbError((e as Error).message);
@@ -57,7 +60,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const liveMissing = profile && !sim && integrations && (!integrations.elevenlabs || !integrations.agent || !integrations.phone);
 
   return (
-    <ProfileCtx.Provider value={{ profile, integrations, webhookUrl, refresh, save }}>
+    <ProfileCtx.Provider value={{ profile, integrations, webhookUrl, live, refresh, save }}>
       <div className="shell">
         <header className="top">
           <div className="top-in">

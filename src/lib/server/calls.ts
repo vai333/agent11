@@ -4,7 +4,7 @@ import { prisma } from "./prisma";
 import { env, isSimulation } from "./env";
 import { extractAnswer, simulateWithGemini } from "./gemini";
 import { scriptedSimulation } from "./fallback";
-import { normalizeTranscript, startOutboundCall, type XiConversation } from "./elevenlabs";
+import { getConversation, normalizeTranscript, startOutboundCall, type XiConversation } from "./elevenlabs";
 import type { TranscriptTurnT } from "../validators";
 
 type TaskWithContact = CallTask & { contact: Contact };
@@ -86,12 +86,49 @@ export async function settleOverdueSimulations() {
   });
 }
 
+/** Seeded sample numbers (+91 90000 0000X) are placeholders, never dial them for real. */
+export const isPlaceholderNumber = (n: string) => /^\+91900000000\d$/.test(n);
+
+/** Seconds assumed for a live call whose real duration isn't known yet (matches the agent's max duration). */
+export const ASSUMED_LIVE_CALL_SECS = 120;
+
+/** Live-minute budget from AGENT11_LIVE_MINUTES_BUDGET (unset = no limit). Counts real durations plus assumptions for unsynced calls. */
+export async function liveBudget() {
+  const raw = process.env.AGENT11_LIVE_MINUTES_BUDGET;
+  const budgetSecs = raw && Number(raw) > 0 ? Number(raw) * 60 : null;
+  const live = await prisma.callTask.findMany({
+    where: { isSimulated: false, provider: "ELEVENLABS", status: { in: ["DIALING", "IN_PROGRESS", "COMPLETED", "NO_ANSWER"] } },
+    select: { durationSecs: true, status: true },
+  });
+  const usedSecs = live.reduce((n, t) => n + (t.durationSecs ?? (t.status === "NO_ANSWER" ? 0 : ASSUMED_LIVE_CALL_SECS)), 0);
+  return { budgetSecs, usedSecs, remainingSecs: budgetSecs == null ? null : Math.max(0, budgetSecs - usedSecs) };
+}
+
 /** Dial every task in parallel. Returns ids that should get a background simulation. */
 export async function dialTasks(tasks: TaskWithContact[], profile: UserProfile) {
   const sim = isSimulation(profile);
   const simulateIds: string[] = [];
+  // Live safety: cap how many calls can start so the budget is never exceeded.
+  let allowed = tasks.length;
+  if (!sim) {
+    const b = await liveBudget();
+    if (b.remainingSecs != null) allowed = Math.floor(b.remainingSecs / ASSUMED_LIVE_CALL_SECS);
+  }
+  let started = 0;
+  const plan = tasks.map((t) => {
+    if (sim) return { t, reason: null as string | null };
+    if (isPlaceholderNumber(t.contact.phoneNumber))
+      return { t, reason: `${t.contact.name}'s number is a placeholder. Edit the contact and add a real number first.` };
+    if (started >= allowed) return { t, reason: "Live-minute budget reached, so this call was not placed. Raise AGENT11_LIVE_MINUTES_BUDGET to allow more." };
+    started++;
+    return { t, reason: null };
+  });
   await Promise.allSettled(
-    tasks.map(async (t) => {
+    plan.map(async ({ t, reason }) => {
+      if (reason) {
+        await prisma.callTask.update({ where: { id: t.id }, data: { status: "FAILED", isSimulated: false, errorMessage: reason } });
+        return;
+      }
       if (sim) {
         await prisma.callTask.update({
           where: { id: t.id },
@@ -122,6 +159,25 @@ export async function runSimulations(ids: string[]) {
       await prisma.callTask.updateMany({ where: { id, status: "DIALING" }, data: { status: "IN_PROGRESS" } });
       await new Promise((r) => setTimeout(r, SIM_MS()));
       await completeSimulation(id);
+    }),
+  );
+}
+
+/**
+ * Pull results for live calls straight from ElevenLabs while they are active.
+ * This is what makes local testing work without a public webhook (the webhook still works when configured).
+ */
+export async function syncLiveTasks() {
+  if (!env.xiKey()) return;
+  const tasks = await prisma.callTask.findMany({
+    where: { isSimulated: false, provider: "ELEVENLABS", status: { in: ["DIALING", "IN_PROGRESS"] }, conversationId: { not: null }, updatedAt: { lt: new Date(Date.now() - 5000) } },
+    take: 5,
+  });
+  await Promise.allSettled(
+    tasks.map(async (t) => {
+      const conv = await getConversation(t.conversationId!);
+      if (conv.status === "done" || conv.status === "failed") await applyConversation(t, conv);
+      else if (conv.status === "in-progress" && t.status === "DIALING") await prisma.callTask.update({ where: { id: t.id }, data: { status: "IN_PROGRESS" } });
     }),
   );
 }

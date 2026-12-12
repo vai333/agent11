@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/server/prisma";
-import { settleOverdueSimulations } from "@/lib/server/calls";
+import { settleOverdueSimulations, syncLiveTasks } from "@/lib/server/calls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
   const mode = url.searchParams.get("mode");
-  await settleOverdueSimulations().catch(() => null);
+  await Promise.all([settleOverdueSimulations().catch(() => null), syncLiveTasks().catch(() => null)]);
 
   const taskWhere = {
     status: status ? { in: status.split(",") } : { not: "PENDING_CONFIRM" },
