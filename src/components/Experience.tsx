@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import gsap from "gsap";
-import { CHAPTERS, STORY, TONES, plain, tokens } from "@/lib/story";
+import { CHAPTERS, STORY, TONES, chapterAudio, plain, storyAudio, tokens } from "@/lib/story";
 import { Narrator } from "@/lib/narrator";
 import Avatar from "./Avatar";
 import ChapterDemo from "./ChapterDemo";
@@ -28,9 +28,9 @@ function Line({ text, className }: { text: string; className?: string }) {
   );
 }
 
-function SoundButton({ muted, onClick, level }: { muted: boolean; onClick: () => void; level: number }) {
+function SoundButton({ muted, onClick }: { muted: boolean; onClick: () => void }) {
   return (
-    <button className={`sound-btn ${muted ? "muted" : ""} ${level > 0 ? "talking" : ""}`} onClick={onClick} aria-label={muted ? "Turn sound on" : "Mute sound"}>
+    <button className={`sound-btn ${muted ? "muted" : ""}`} onClick={onClick} aria-label={muted ? "Turn sound on" : "Mute sound"}>
       <span className="eq"><i /><i /><i /><i /><i /></span>
     </button>
   );
@@ -44,7 +44,6 @@ export default function Experience() {
   const [menu, setMenu] = useState(false);
   const [detail, setDetail] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [talking, setTalking] = useState(0);
 
   const narrator = useRef<Narrator | null>(null);
   const level = useRef(0);
@@ -68,10 +67,10 @@ export default function Experience() {
     const n = new Narrator();
     n.onLevel = (v) => {
       level.current = v;
-      setTalking(v);
+      document.documentElement.classList.toggle("is-talking", v > 0.08);
     };
     narrator.current = n;
-    return () => n.stop();
+    return () => n.dispose();
   }, []);
 
   /* ---------- intro text appears once the bowl settles ---------- */
@@ -113,9 +112,9 @@ export default function Experience() {
       gsap.fromTo(
         `.scene-${i} .twi, .scene-${i} .tl`,
         { yPercent: 105, opacity: 0, filter: "blur(6px)" },
-        { yPercent: 0, opacity: 1, filter: "blur(0px)", stagger: s.kind === "title" ? 0.12 : 0.07, duration: 1.1, ease: "expo.out" },
+        { yPercent: 0, opacity: 1, filter: "blur(0px)", stagger: s.kind === "title" ? 0.12 : s.kind === "quote" ? 0.045 : 0.07, duration: s.kind === "title" ? 1.6 : 1.1, ease: "expo.out" },
       );
-      const ok = await n.speak(s.kind === "title" ? s.say : plain(s.text));
+      const ok = await n.speak(storyAudio(s), s.say ?? plain(s.text ?? ""));
       if (!ok || id !== run.current) return;
       await new Promise<void>((r) =>
         gsap.to(`.scene-${i} .twi, .scene-${i} .tl`, {
@@ -132,10 +131,13 @@ export default function Experience() {
     if (id === run.current) goHome(0);
   }, [paint, goHome]);
 
+  const preload = () => [...STORY.map(storyAudio), ...CHAPTERS.map(chapterAudio), "/audio/hit.mp3"];
+
   const start = () => {
     const n = narrator.current!;
-    n.init();
-    n.resume();
+    n.init(preload());
+    n.startScore();
+    setTimeout(() => n.hit(), 1700); // the boom lands as the title appears
     gsap.to(".intro, .intro-bar", { opacity: 0, duration: 0.5 });
     setStage("story");
     setRingPhase("story");
@@ -143,8 +145,8 @@ export default function Experience() {
   };
 
   const skip = () => {
-    narrator.current?.init();
-    narrator.current?.resume();
+    narrator.current?.init(preload());
+    narrator.current?.startScore();
     goHome(0);
   };
 
@@ -237,7 +239,7 @@ export default function Experience() {
     gsap.fromTo(".detail", { yPercent: 100 }, { yPercent: 0, duration: 1.0, ease: "expo.inOut" });
     gsap.fromTo(".detail .ci", { yPercent: 110 }, { yPercent: 0, stagger: 0.03, duration: 1.1, ease: "expo.out", delay: 0.4 });
     gsap.fromTo(".detail .fade", { opacity: 0, y: 24 }, { opacity: 1, y: 0, stagger: 0.1, duration: 1, ease: "expo.out", delay: 0.55 });
-    const t = setTimeout(() => void narrator.current?.speak(c.say), 700);
+    const t = setTimeout(() => void narrator.current?.speak(chapterAudio(c), c.say), 700);
     return () => {
       clearTimeout(t);
       narrator.current?.stop();
@@ -252,10 +254,8 @@ export default function Experience() {
 
   const toggleMute = () => {
     const n = narrator.current!;
-    n.init();
     const m = !muted;
     n.setMuted(m);
-    if (!m) n.resume();
     setMuted(m);
   };
 
@@ -282,8 +282,8 @@ export default function Experience() {
       {stage === "intro" && (
         <>
           <section className="intro">
-            <Line text="It's time to **multiply** your presence." />
-            <Line text="Welcome to Agent11, let's get started." />
+            <Line text="Your time is the **asset.** Let your voice do the rounds." />
+            <Line text="Welcome to Agent11. Let's begin." />
             <button className="pill" onClick={start}>
               <span className="pill-in" data-t="Start experience">Start experience</span>
             </button>
@@ -291,7 +291,7 @@ export default function Experience() {
           <div className="bottom-bar intro-bar">
             <button className="link" onClick={() => setMenu(true)}>See chapters</button>
             <span className="note">This is an experience served with audio and visuals.</span>
-            <SoundButton muted={muted} onClick={toggleMute} level={talking} />
+            <SoundButton muted={muted} onClick={toggleMute} />
           </div>
         </>
       )}
@@ -303,15 +303,32 @@ export default function Experience() {
             {scene >= 0 && (
               <div className={`scene scene-${scene}`} key={scene}>
                 {STORY[scene].kind === "title" ? (
-                  <h1 className="display title">
-                    {(STORY[scene] as { lines: string[] }).lines.map((l) => (
-                      <span className="tw block" key={l}>
-                        <span className="tl">{l}</span>
+                  <div className="title-wrap">
+                    <h1 className="display title">
+                      {(STORY[scene].lines ?? []).map((l) => (
+                        <span className="tw block" key={l}>
+                          <span className="tl">{l}</span>
+                        </span>
+                      ))}
+                    </h1>
+                    {STORY[scene].sub && (
+                      <span className="tw block">
+                        <span className="tl title-sub">{STORY[scene].sub}</span>
                       </span>
-                    ))}
-                  </h1>
+                    )}
+                  </div>
+                ) : STORY[scene].kind === "quote" ? (
+                  <div className="quote-wrap">
+                    <span className="tw block">
+                      <span className="tl memo">
+                        <i className="memo-dot" /> Voice command · You
+                        <span className="memo-eq"><i /><i /><i /><i /><i /><i /><i /></span>
+                      </span>
+                    </span>
+                    <Line text={STORY[scene].text ?? ""} className="quote-line" />
+                  </div>
                 ) : (
-                  <Line text={(STORY[scene] as { text: string }).text} className="story-line" />
+                  <Line text={STORY[scene].text ?? ""} className="story-line" />
                 )}
               </div>
             )}
@@ -319,7 +336,7 @@ export default function Experience() {
           <div className="bottom-bar">
             <button className="link" onClick={skip}>Skip</button>
             <span />
-            <SoundButton muted={muted} onClick={toggleMute} level={talking} />
+            <SoundButton muted={muted} onClick={toggleMute} />
           </div>
         </>
       )}
@@ -329,7 +346,7 @@ export default function Experience() {
         <>
           <header className="top-bar home-chrome">
             <button className="logo" onClick={() => goChapter(0)}>
-              <span className="logo-small">The voice proxy</span>
+              <span className="logo-small">Executive voice proxy</span>
               <span className="display logo-big">Agent11</span>
             </button>
             <Link className="pill solid" href="/command">
@@ -371,7 +388,7 @@ export default function Experience() {
                 <i key={c.id} className={i === chapter ? "on" : ""} onClick={() => goChapter(i)} />
               ))}
             </span>
-            <SoundButton muted={muted} onClick={toggleMute} level={talking} />
+            <SoundButton muted={muted} onClick={toggleMute} />
           </div>
         </>
       )}
@@ -414,7 +431,7 @@ export default function Experience() {
       <nav className="menu" aria-hidden={!menu} style={{ clipPath: "circle(0% at 4% 96%)", pointerEvents: menu ? "auto" : "none" }}>
         <header className="top-bar menu-top">
           <span className="logo">
-            <span className="logo-small">The voice proxy</span>
+            <span className="logo-small">Executive voice proxy</span>
             <span className="display logo-big">Agent11</span>
           </span>
           <Link className="pill solid" href="/command">
@@ -438,7 +455,7 @@ export default function Experience() {
             <span className="x-ico">✕</span> Close
           </button>
           <span />
-          <SoundButton muted={muted} onClick={toggleMute} level={talking} />
+          <SoundButton muted={muted} onClick={toggleMute} />
         </div>
       </nav>
     </div>

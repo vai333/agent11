@@ -1,0 +1,47 @@
+{
+  "voices": {
+    "narrator": "en-US-AndrewMultilingualNeural",
+    "client": "en-IN-PrabhatNeural"
+  },
+  "story": [
+    { "id": "s00", "kind": "title", "tone": "ink", "lines": ["Agent11"], "sub": "One voice. Every room.", "say": "This is Agent eleven.", "voice": "narrator" },
+    { "id": "s01", "kind": "line", "tone": "blue", "text": "Your day runs on **answers.**", "voice": "narrator" },
+    { "id": "s02", "kind": "line", "tone": "peach", "text": "From your **lawyer.** Your **CFO.** Your head of **marketing.**", "voice": "narrator" },
+    { "id": "s03", "kind": "line", "tone": "pink", "text": "And from the people at home, who **matter most.**", "voice": "narrator" },
+    { "id": "s04", "kind": "line", "tone": "lavender", "text": "Every answer costs you a **call.** An email. A wait.", "voice": "narrator" },
+    { "id": "s05", "kind": "line", "tone": "mint", "text": "What if you said it **once?**", "voice": "narrator" },
+    { "id": "s06", "kind": "quote", "tone": "ink", "text": "“Call **Abhinav** for the case update. Ask the **CFO** about last week's outage. And have **marketing** explain the sales dip.”", "say": "Call Abhinav for the case update. Ask the CFO about last week's outage. And have marketing explain the sales dip.", "voice": "client" },
+    { "id": "s07", "kind": "line", "tone": "blue", "text": "Agent11 calls **all three.** At the same time. In your voice.", "say": "Agent eleven calls all three. At the same time. In your voice.", "voice": "narrator" },
+    { "id": "s08", "kind": "line", "tone": "peach", "text": "It listens. It asks the **follow-up.**", "voice": "narrator" },
+    { "id": "s09", "kind": "line", "tone": "lavender", "text": "And brings back only what you **need to know.**", "voice": "narrator" },
+    { "id": "s10", "kind": "line", "tone": "pink", "text": "For the CEO between board meetings. The surgeon between operations. The child **far from home.**", "voice": "narrator" },
+    { "id": "s11", "kind": "line", "tone": "mint", "text": "One channel, to **everyone** who matters.", "voice": "narrator" }
+  ],
+  "chapters": [
+    {
+      "id": "command", "n": "01", "title": "Command", "tone": "gold", "avatar": "founder", "person": "You",
+      "lede": "Speak once, in English, Hindi or Hinglish. One sentence can brief five people.",
+      "say": "Chapter one. Command. Speak once, in English, Hindi or Hinglish. One sentence can brief five people."
+    },
+    {
+      "id": "counsel", "n": "02", "title": "Counsel", "tone": "blue", "avatar": "lawyer", "person": "Legal Counsel",
+      "lede": "“Get the latest on the case from Abhinav.” Agent11 asks, clarifies, and confirms the next hearing date.",
+      "say": "Chapter two. Counsel. Get the latest on the case from Abhinav. Agent eleven asks, clarifies, and confirms the next hearing date."
+    },
+    {
+      "id": "dispatch", "n": "03", "title": "Dispatch", "tone": "lavender", "avatar": "cfo", "person": "CFO · Ops · Marketing",
+      "lede": "Your CFO, your operations lead and your marketing head, all dialled at the same moment. No waiting in line.",
+      "say": "Chapter three. Dispatch. Your CFO, your operations lead and your marketing head, all dialled at the same moment. No waiting in line."
+    },
+    {
+      "id": "explain", "n": "04", "title": "Explain", "tone": "peach", "avatar": "father", "person": "Family",
+      "lede": "Attach a document. Agent11 turns it into a simple spoken brief and walks your father through it, patiently.",
+      "say": "Chapter four. Explain. Attach a document. Agent eleven turns it into a simple spoken brief, and walks your father through it, patiently."
+    },
+    {
+      "id": "brief", "n": "05", "title": "Briefing", "tone": "mint", "avatar": "marketing", "person": "Your dashboard",
+      "lede": "Every call ends as one crisp answer on your dashboard. The transcript stays one tap away.",
+      "say": "Chapter five. Briefing. Every call ends as one crisp answer on your dashboard. The transcript stays one tap away."
+    }
+  ]
+}

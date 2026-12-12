@@ -1,165 +1,161 @@
 "use client";
 
 /**
- * Narration + ambient score.
- * - Voice: browser speech synthesis (prefers an Indian-English voice). Later this can be
- *   swapped for pre-rendered ElevenLabs clips by giving `speak()` an audio URL.
- * - Score: a soft generated pad (Web Audio), no files needed.
- * When muted or unsupported, `speak()` still resolves after a natural reading time,
- * so the story keeps its rhythm.
+ * Audio engine for the story.
+ * - Narration: pre-rendered neural-voice clips (public/audio/*.mp3).
+ *   Swap these files for ElevenLabs renders of your cloned voice later; no code change needed.
+ * - Score: original cinematic loop that ducks under the voice.
+ * - Hit: one-shot swell + boom for the title reveal.
+ * Muting keeps playback running silently, so the story keeps its timing.
  */
 export class Narrator {
   muted = false;
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private voice: SpeechSynthesisVoice | null = null;
-  private cancelToken = 0;
-  private audioEl: HTMLAudioElement | null = null;
   onLevel: ((v: number) => void) | null = null;
 
-  init() {
-    if (typeof window === "undefined") return;
-    this.pickVoice();
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.onvoiceschanged = () => this.pickVoice();
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private scoreGain: GainNode | null = null;
+  private score: HTMLAudioElement | null = null;
+  private voice: HTMLAudioElement | null = null;
+  private analyser: AnalyserNode | null = null;
+  private token = 0;
+  private raf = 0;
+  private ready = false;
+
+  /** Must be called from a user gesture (click). Safe to call repeatedly. */
+  init(preload: string[] = []) {
+    if (this.ready || typeof window === "undefined") {
+      void this.ctx?.resume();
+      return;
     }
-    if (!this.ctx) this.startPad();
-  }
-
-  private pickVoice() {
-    if (!("speechSynthesis" in window)) return;
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices.length) return;
-    const score = (v: SpeechSynthesisVoice) => {
-      let s = 0;
-      if (/en[-_]IN/i.test(v.lang)) s += 50;
-      if (/india|veena|rishi|neel|heera/i.test(v.name)) s += 20;
-      if (/^en/i.test(v.lang)) s += 10;
-      if (/google|natural|premium|enhanced|neural/i.test(v.name)) s += 8;
-      if (/female|samantha|karen|moira|tessa|serena/i.test(v.name)) s += 3;
-      return s;
-    };
-    this.voice = [...voices].sort((a, b) => score(b) - score(a))[0] ?? null;
-  }
-
-  private startPad() {
     const Ctx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
     const ctx = new Ctx();
     const master = ctx.createGain();
-    master.gain.value = 0;
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 900;
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    lfo.frequency.value = 0.05;
-    lfoGain.gain.value = 400;
-    lfo.connect(lfoGain).connect(filter.frequency);
-    lfo.start();
-    // Cmaj9 voicing, gently detuned
-    [130.81, 196.0, 246.94, 293.66, 329.63].forEach((f, i) => {
-      const o = ctx.createOscillator();
-      o.type = "sine";
-      o.frequency.value = f;
-      o.detune.value = (i - 2) * 4;
-      const g = ctx.createGain();
-      g.gain.value = 0.09 / (1 + i * 0.4);
-      o.connect(g).connect(filter);
-      o.start();
-    });
-    filter.connect(master).connect(ctx.destination);
-    this.ctx = ctx;
-    this.master = master;
+    master.gain.value = this.muted ? 0 : 1;
+    master.connect(ctx.destination);
+
+    const score = new Audio("/audio/score.mp3");
+    score.loop = true;
+    score.preload = "auto";
+    score.crossOrigin = "anonymous";
+    const scoreGain = ctx.createGain();
+    scoreGain.gain.value = 0;
+    ctx.createMediaElementSource(score).connect(scoreGain).connect(master);
+
+    const voice = new Audio();
+    voice.preload = "auto";
+    voice.crossOrigin = "anonymous";
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    const voiceGain = ctx.createGain();
+    voiceGain.gain.value = 1.15;
+    ctx.createMediaElementSource(voice).connect(analyser).connect(voiceGain).connect(master);
+
+    Object.assign(this, { ctx, master, score, scoreGain, voice, analyser, ready: true });
+    void ctx.resume();
+    // warm the cache so clips start instantly
+    preload.forEach((u) => void fetch(u).catch(() => null));
+    this.meter();
   }
 
-  resume() {
-    void this.ctx?.resume();
-    this.fadePad(this.muted ? 0 : 0.22);
+  private meter() {
+    const a = this.analyser;
+    if (!a) return;
+    const buf = new Uint8Array(a.fftSize);
+    let last = 0;
+    const tick = () => {
+      a.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = (buf[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.min(1, Math.sqrt(sum / buf.length) * 5);
+      if (Math.abs(rms - last) > 0.02) {
+        last = rms;
+        this.onLevel?.(rms);
+      }
+      this.raf = requestAnimationFrame(tick);
+    };
+    tick();
   }
 
-  private fadePad(to: number) {
-    if (!this.ctx || !this.master) return;
+  private ramp(g: GainNode | null, to: number, secs: number) {
+    if (!g || !this.ctx) return;
     const t = this.ctx.currentTime;
-    this.master.gain.cancelScheduledValues(t);
-    this.master.gain.setValueAtTime(this.master.gain.value, t);
-    this.master.gain.linearRampToValueAtTime(to, t + 1.5);
+    g.gain.cancelScheduledValues(t);
+    g.gain.setValueAtTime(g.gain.value, t);
+    g.gain.linearRampToValueAtTime(to, t + secs);
+  }
+
+  startScore() {
+    if (!this.score) return;
+    void this.score.play().catch(() => null);
+    this.ramp(this.scoreGain, 0.5, 2.5);
+  }
+
+  hit() {
+    if (!this.ctx || !this.master) return;
+    const a = new Audio("/audio/hit.mp3");
+    a.crossOrigin = "anonymous";
+    const g = this.ctx.createGain();
+    g.gain.value = 0.9;
+    this.ctx.createMediaElementSource(a).connect(g).connect(this.master);
+    void a.play().catch(() => null);
   }
 
   setMuted(m: boolean) {
     this.muted = m;
-    if (m) {
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      if (this.audioEl) this.audioEl.muted = true;
-    } else if (this.audioEl) {
-      this.audioEl.muted = false;
-    }
-    this.fadePad(m ? 0 : 0.22);
+    this.ramp(this.master, m ? 0 : 1, 0.6);
   }
 
   stop() {
-    this.cancelToken++;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-    this.audioEl?.pause();
-    this.onLevel?.(0);
+    this.token++;
+    if (this.voice) {
+      this.voice.pause();
+      this.voice.onended = null;
+    }
+    this.ramp(this.scoreGain, this.score && !this.score.paused ? 0.5 : 0, 1.2);
   }
 
-  /** Reading time when no voice is playing. */
   static estimate(text: string) {
-    return 900 + text.split(/\s+/).length * 330;
+    return 900 + text.split(/\s+/).length * 340;
   }
 
-  /** Speak `text`. Resolves when finished (or after an estimate if silent). Resolves false if cancelled. */
-  speak(text: string, audioUrl?: string): Promise<boolean> {
+  /** Play a narration clip. Resolves true when done, false if cancelled. */
+  speak(url: string, text: string): Promise<boolean> {
     this.stop();
-    const token = ++this.cancelToken;
-    const minTime = Narrator.estimate(text);
-    const started = performance.now();
-
-    const finish = (resolve: (v: boolean) => void) => {
-      this.onLevel?.(0);
-      const wait = Math.max(0, minTime * 0.6 - (performance.now() - started));
-      setTimeout(() => resolve(token === this.cancelToken), wait + 350);
-    };
-
+    const id = ++this.token;
+    const v = this.voice;
     return new Promise((resolve) => {
-      const silent = () => setTimeout(() => resolve(token === this.cancelToken), minTime);
-
-      if (audioUrl && !this.muted) {
-        const a = new Audio(audioUrl);
-        this.audioEl = a;
-        a.onended = () => finish(resolve);
-        a.onerror = () => silent();
-        a.play().catch(silent);
-        this.onLevel?.(1);
-        return;
-      }
-
-      if (this.muted || typeof window === "undefined" || !("speechSynthesis" in window)) {
-        silent();
-        return;
-      }
-
-      const u = new SpeechSynthesisUtterance(text);
-      if (this.voice) u.voice = this.voice;
-      u.lang = this.voice?.lang ?? "en-IN";
-      u.rate = 0.94;
-      u.pitch = 1;
-      let done = false;
-      const end = () => {
-        if (done) return;
-        done = true;
-        finish(resolve);
+      const done = () => {
+        if (id !== this.token) return resolve(false);
+        this.ramp(this.scoreGain, 0.5, 1.4);
+        setTimeout(() => resolve(id === this.token), 450);
       };
-      u.onstart = () => this.onLevel?.(1);
-      u.onboundary = () => this.onLevel?.(1);
-      u.onend = end;
-      u.onerror = end;
-      // Safety net: some browsers never fire onend.
-      setTimeout(end, minTime * 2.5 + 2000);
-      window.speechSynthesis.speak(u);
+      if (!v) {
+        setTimeout(() => resolve(id === this.token), Narrator.estimate(text));
+        return;
+      }
+      this.ramp(this.scoreGain, 0.22, 0.5); // duck the score under the voice
+      v.src = url;
+      v.currentTime = 0;
+      v.onended = done;
+      v.onerror = () => setTimeout(done, Narrator.estimate(text));
+      v.play().catch(() => setTimeout(done, Narrator.estimate(text)));
+      // safety net
+      setTimeout(() => {
+        if (id === this.token && !v.ended && v.paused) done();
+      }, Narrator.estimate(text) * 3 + 4000);
     });
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    this.stop();
+    this.score?.pause();
+    void this.ctx?.close();
   }
 }

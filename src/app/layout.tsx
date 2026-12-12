@@ -11,9 +11,9 @@ const sans = Inter_Tight({ subsets: ["latin"], variable: "--font-sans" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
-  title: "Agent11 — Your voice, in many rooms",
+  title: "Agent11 — One voice. Every room.",
   description:
-    "Agent11 is a private AI voice proxy for founders and executives. Speak one command; it calls your inner circle in your voice and brings back only the answers.",
+    "Agent11 is an executive AI voice proxy. Speak once and it calls your lawyer, your CFO, your team or your family in parallel, in your voice, and brings back only the answers.",
 };
 
 export const viewport: Viewport = { themeColor: "#FBFAF7" };

@@ -37,33 +37,47 @@ const PORTRAITS: Record<AvatarKind, React.ReactNode> = {
       <path d="M97 98 L104 98" stroke="#1B1716" strokeWidth="2.4" />
     </g>
   ),
-  // Mother: hair bun, bindi, pink saree with gold border
-  mother: (
+  // Legal counsel: side-parted hair, stubble, charcoal suit, tie
+  lawyer: (
     <g>
-      <path d="M34 200 C36 158 62 140 100 140 C138 140 164 158 166 200 Z" fill="#D86A5A" />
-      <path d="M118 142 C140 150 150 172 146 200 L128 200 C130 176 124 158 108 146 Z" fill="#C9A96E" />
-      <rect x="88" y="116" width="24" height="30" rx="10" fill={SKIN_A} />
-      <circle cx="100" cy="56" r="17" fill="#2A1F1C" />
-      <ellipse cx="100" cy="96" rx="30" ry="35" fill={SKIN_A} />
-      <path d="M68 100 C64 66 82 58 100 58 C118 58 136 66 132 100 C128 84 118 74 100 73 C84 74 72 84 68 100 Z" fill="#2A1F1C" />
-      <circle cx="100" cy="86" r="3.2" fill="#C2503E" />
-      <circle cx="70" cy="108" r="3" fill="#C9A96E" />
-      <circle cx="130" cy="108" r="3" fill="#C9A96E" />
+      <path d="M36 200 C38 158 62 142 100 142 C138 142 162 158 164 200 Z" fill="#2B2D33" />
+      <path d="M84 142 L100 172 L116 142 Z" fill="#F7F4EE" />
+      <path d="M96 150 L100 146 L104 150 L102 182 L100 186 L98 182 Z" fill="#2D6A8E" />
+      <path d="M84 142 L96 170 L80 160 Z M116 142 L104 170 L120 160 Z" fill="#3A3D45" />
+      <rect x="88" y="118" width="24" height="30" rx="10" fill={SKIN_B} />
+      <ellipse cx="100" cy="96" rx="30" ry="35" fill={SKIN_B} />
+      <path d="M74 110 C76 126 88 132 100 132 C112 132 124 126 126 110 C120 120 110 124 100 124 C90 124 80 120 74 110 Z" fill="#3A2C26" opacity="0.55" />
+      <path d="M68 94 C64 62 84 52 104 52 C124 52 138 66 132 94 C128 76 112 68 90 72 C82 74 74 82 68 94 Z" fill="#1B1716" />
+      <path d="M90 72 C104 64 122 66 132 80" fill="none" stroke="#2E2724" strokeWidth="3" />
     </g>
   ),
-  // Executive Assistant: ponytail, headset, lavender top
-  assistant: (
+  // CFO: sleek bob, glasses, blazer, pearl studs
+  cfo: (
     <g>
-      <path d="M40 200 C42 160 64 144 100 144 C136 144 158 160 160 200 Z" fill="#9B6BB8" />
-      <path d="M86 144 C90 156 110 156 114 144 Z" fill={SKIN_C} />
+      <path d="M38 200 C40 160 62 144 100 144 C138 144 160 160 162 200 Z" fill="#5B2E72" />
+      <path d="M88 144 C92 160 108 160 112 144 Z" fill="#F7F4EE" />
+      <rect x="88" y="118" width="24" height="30" rx="10" fill={SKIN_A} />
+      <path d="M64 100 C60 60 82 50 100 50 C120 50 142 60 136 100 L136 128 L124 128 L124 96 L76 96 L76 128 L64 128 Z" fill="#231A18" />
+      <ellipse cx="100" cy="98" rx="28" ry="33" fill={SKIN_A} />
+      <path d="M72 92 C74 66 90 60 104 60 C118 60 130 70 128 92 C116 78 96 74 72 92 Z" fill="#231A18" />
+      <rect x="78" y="94" width="18" height="12" rx="4" fill="none" stroke="#231A18" strokeWidth="2.2" />
+      <rect x="104" y="94" width="18" height="12" rx="4" fill="none" stroke="#231A18" strokeWidth="2.2" />
+      <path d="M96 99 L104 99" stroke="#231A18" strokeWidth="2.2" />
+      <circle cx="72" cy="112" r="3" fill="#F7F4EE" />
+      <circle cx="128" cy="112" r="3" fill="#F7F4EE" />
+    </g>
+  ),
+  // Marketing head: curly hair, crew-neck sweater
+  marketing: (
+    <g>
+      <path d="M40 200 C42 160 64 144 100 144 C136 144 158 160 160 200 Z" fill="#2E8A62" />
+      <path d="M84 144 C88 154 112 154 116 144" fill="none" stroke="#25704F" strokeWidth="6" />
       <rect x="88" y="118" width="24" height="30" rx="10" fill={SKIN_C} />
-      <path d="M128 70 C150 76 156 110 146 140 C140 118 136 96 124 84 Z" fill="#3A2622" />
-      <ellipse cx="100" cy="96" rx="29" ry="34" fill={SKIN_C} />
-      <path d="M70 96 C66 64 84 56 102 56 C122 56 136 68 130 92 C120 80 98 70 70 96 Z" fill="#3A2622" />
-      <path d="M68 96 C68 70 82 60 100 60 C118 60 132 70 132 96" fill="none" stroke="#1F2A44" strokeWidth="4" />
-      <rect x="62" y="90" width="10" height="18" rx="4" fill="#1F2A44" />
-      <path d="M67 108 C68 122 78 128 90 126" fill="none" stroke="#1F2A44" strokeWidth="3" />
-      <circle cx="91" cy="126" r="3" fill="#1F2A44" />
+      <ellipse cx="100" cy="98" rx="29" ry="33" fill={SKIN_C} />
+      <g fill="#20160F">
+        <circle cx="76" cy="78" r="12" /><circle cx="90" cy="66" r="13" /><circle cx="106" cy="63" r="13" />
+        <circle cx="121" cy="70" r="12" /><circle cx="129" cy="84" r="9" /><circle cx="71" cy="92" r="8" />
+      </g>
     </g>
   ),
   // Father: grey hair, moustache, kurta with nehru collar
@@ -79,19 +93,6 @@ const PORTRAITS: Record<AvatarKind, React.ReactNode> = {
       <ellipse cx="100" cy="96" rx="30" ry="35" fill={SKIN_B} />
       <path d="M70 92 C68 66 84 58 100 58 C118 58 134 66 130 92 C126 80 116 74 100 74 C86 74 74 80 70 92 Z" fill="#B9B6B0" />
       <path d="M86 112 C92 106 108 106 114 112 C108 110 92 110 86 112 Z" fill="#8E8A84" stroke="#8E8A84" strokeWidth="4" strokeLinejoin="round" />
-    </g>
-  ),
-  // Chartered Accountant: turban, beard, mint shirt, pen
-  advisor: (
-    <g>
-      <path d="M40 200 C42 160 64 144 100 144 C136 144 158 160 160 200 Z" fill="#3D7A5D" />
-      <path d="M88 144 L100 160 L112 144 Z" fill="#F7F4EE" />
-      <rect x="128" y="160" width="4" height="22" rx="2" fill="#C9A96E" />
-      <rect x="88" y="118" width="24" height="30" rx="10" fill={SKIN_B} />
-      <ellipse cx="100" cy="98" rx="29" ry="33" fill={SKIN_B} />
-      <path d="M72 104 C72 132 86 142 100 142 C114 142 128 132 128 104 C122 118 110 122 100 122 C90 122 78 118 72 104 Z" fill="#231B18" />
-      <path d="M66 84 C64 54 86 42 102 42 C122 42 138 56 134 84 C124 74 112 70 100 70 C88 70 76 74 66 84 Z" fill="#D3702F" />
-      <path d="M70 72 C86 56 112 54 132 70" fill="none" stroke="#B85E25" strokeWidth="3" />
     </g>
   ),
 };

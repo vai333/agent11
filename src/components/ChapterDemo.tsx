@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 
 const COMMANDS = [
-  "Mummy ko pucho khane mein kya bana hai, aur papa ka evening plan jaan lo.",
-  "Explain this term sheet to Pita ji in simple Hinglish.",
-  "Ask Rohan if the board deck is final, and confirm Friday's flight.",
+  "Call Abhinav for the case update, ask the CFO about last week's outage, and have marketing explain the sales dip.",
+  "Between surgeries: check if OT 3 is free at four, and tell my wife I'll be late for dinner.",
+  "Mummy ko pucho khane mein kya bana hai, aur papa ko yeh term sheet simple Hindi mein samjhao.",
 ];
 
 function Typewriter() {
@@ -62,37 +62,37 @@ function Typewriter() {
   );
 }
 
-function Circle() {
-  const people = [
-    { n: "Sunita Tiwari", r: "Mother", a: ["Mummy", "Maa", "Mom"], l: "Hinglish", t: "Warm, always “Aap”" },
-    { n: "Ramesh Tiwari", r: "Father", a: ["Papa", "Pita ji", "Dad"], l: "Hindi", t: "Patient, slow, simple" },
-    { n: "Rohan Mehta", r: "Executive Assistant", a: ["Rohan", "EA"], l: "English", t: "Crisp, under a minute" },
-  ];
+function Counsel() {
   return (
-    <div className="demo-list">
-      {people.map((p) => (
-        <div className="demo-card row" key={p.n}>
-          <div>
-            <h4 className="display-sm">{p.n}</h4>
-            <span className="mono muted">{p.r} · {p.l}</span>
-          </div>
-          <div className="aliases">
-            {p.a.map((x) => (
-              <span className="chip" key={x}>{x}</span>
-            ))}
-          </div>
-          <span className="muted small">{p.t}</span>
+    <div className="demo-card qa">
+      <div className="row-between">
+        <div>
+          <h4 className="display-sm">Abhinav Rao</h4>
+          <span className="mono muted">Legal Counsel · ASK · 02:41</span>
         </div>
-      ))}
+        <span className="status done"><i />Answered</span>
+      </div>
+      <div className="qa-block">
+        <span className="mono muted">You asked</span>
+        <p>Any update on the Mehra arbitration?</p>
+      </div>
+      <div className="qa-block">
+        <span className="mono muted">Agent11 followed up</span>
+        <p>“Does the new date change our settlement window?”</p>
+      </div>
+      <div className="qa-block answer">
+        <span className="mono">Received</span>
+        <p className="display-sm">Hearing moved to 14 January. Abhinav recommends opening settlement talks before then, and needs your sign-off by Friday.</p>
+      </div>
     </div>
   );
 }
 
 function Dispatch() {
   const calls = [
-    { n: "Sunita Tiwari", r: "Mother", q: "What's cooking for dinner?" },
-    { n: "Ramesh Tiwari", r: "Father", q: "What's the evening plan?" },
-    { n: "Rohan Mehta", r: "Executive Assistant", q: "Is the board deck final?" },
+    { n: "Abhinav Rao", r: "Legal Counsel", q: "Latest on the arbitration?" },
+    { n: "Meera Iyer", r: "CFO", q: "What did last week's outage cost us?" },
+    { n: "Kabir Shah", r: "Head of Marketing", q: "Why did sales drop this month?" },
   ];
   const [state, setState] = useState<number[]>([0, 0, 0]);
   useEffect(() => {
@@ -112,7 +112,7 @@ function Dispatch() {
           <div className="row-between">
             <div>
               <h4 className="display-sm">{c.n}</h4>
-              <span className="mono muted">{c.r} · ASK</span>
+              <span className="mono muted">{c.r} · ASK · parallel</span>
             </div>
             <span className="status"><i />{label[state[i]]}</span>
           </div>
@@ -150,36 +150,32 @@ function Explain() {
   );
 }
 
-function Distill() {
+function Brief() {
+  const rows = [
+    ["Abhinav Rao", "Legal Counsel", "Hearing moved to 14 Jan. Settlement talks advised; sign-off needed by Friday."],
+    ["Meera Iyer", "CFO", "Outage cost ₹38L in delayed orders. Root cause: vendor failover; fix ships Monday."],
+    ["Kabir Shah", "Head of Marketing", "Sales fell 12% after the ad account pause. Restarting campaigns today."],
+    ["Mummy", "Family", "Rajma chawal tonight. Dinner at 8:30, please bring curd."],
+  ];
   return (
-    <div className="demo-card qa">
-      <div className="row-between">
-        <div>
-          <h4 className="display-sm">Sunita Tiwari</h4>
-          <span className="mono muted">Mother · ASK</span>
+    <div className="demo-list">
+      {rows.map(([n, r, a], i) => (
+        <div className="demo-card brief-row" key={n} style={{ animationDelay: `${0.2 + i * 0.15}s` }}>
+          <div className="row-between">
+            <h4 className="display-sm">{n}</h4>
+            <span className="status done"><i />{r}</span>
+          </div>
+          <p className="brief-answer">{a}</p>
         </div>
-        <span className="status done"><i />Answered</span>
-      </div>
-      <div className="qa-block">
-        <span className="mono muted">You asked</span>
-        <p>What's being cooked for dinner tonight?</p>
-      </div>
-      <div className="qa-block answer">
-        <span className="mono">Received</span>
-        <p className="display-sm">Rajma chawal with boondi raita. Dinner around 8:30. Please pick up curd on the way.</p>
-      </div>
-      <div className="row-between mono muted">
-        <span>01:14 · Today 18:42</span>
-        <span>View transcript →</span>
-      </div>
+      ))}
     </div>
   );
 }
 
 export default function ChapterDemo({ id }: { id: string }) {
-  if (id === "speak") return <Typewriter />;
-  if (id === "inner-circle") return <Circle />;
+  if (id === "command") return <Typewriter />;
+  if (id === "counsel") return <Counsel />;
   if (id === "dispatch") return <Dispatch />;
   if (id === "explain") return <Explain />;
-  return <Distill />;
+  return <Brief />;
 }
