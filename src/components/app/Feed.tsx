@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api, isActive, mmss, STATUS, when, type Batch, type Task } from "@/lib/client";
+import { api, isActive, mmss, STATUS, when, type Batch, type Task, type Turn } from "@/lib/client";
+import { readBrief } from "@/lib/brief";
+import { peek, put } from "@/lib/cache";
 
 const FILTERS = [
   { key: "all", label: "All", q: "" },
@@ -13,33 +15,41 @@ const FILTERS = [
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("");
 
-function Transcript({ turns }: { turns: Task["transcriptJson"] }) {
-  if (!turns?.length) return <p className="muted small">No transcript yet.</p>;
+/** Compact, name-tagged transcript: "Agent11  text" / "Abhay  text". Loaded only when opened. */
+function Transcript({ taskId, who }: { taskId: string; who: string }) {
+  const [turns, setTurns] = useState<Turn[] | null>(null);
+  useEffect(() => {
+    api<{ task: { transcriptJson: Turn[] | null } }>(`/api/tasks/${taskId}`)
+      .then((d) => setTurns(d.task.transcriptJson ?? []))
+      .catch(() => setTurns([]));
+  }, [taskId]);
+  if (!turns) return <div className="tx"><p className="muted small">Loading…</p></div>;
+  if (!turns.length) return <div className="tx"><p className="muted small">No transcript for this call.</p></div>;
   return (
-    <div className="transcript">
+    <div className="tx">
       {turns.map((t, i) => (
-        <div key={i} className={`bubble ${t.role}`}>
-          <small>
-            {t.role === "agent" ? "Agent11" : "Them"}
-            {t.time_in_call_secs != null && ` · ${mmss(t.time_in_call_secs)}`}
-          </small>
-          {t.message}
-        </div>
+        <p key={i}>
+          <b className={t.role === "agent" ? "tag-agent" : "tag-them"}>{t.role === "agent" ? "Agent11" : who}</b>
+          <span>{t.message}</span>
+        </p>
       ))}
     </div>
   );
 }
 
-function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName?: string | null }) {
+const Card = memo(function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName?: string | null }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"" | "sync" | "retry">("");
   const st = STATUS[t.status] ?? { label: t.status, tone: "idle" };
+  const first = t.contact.name.split(" ")[0];
+  const brief = readBrief(t.answerJson, t.extractedAnswer);
+  const finished = t.status === "COMPLETED" || t.status === "NO_ANSWER";
 
   const act = async (kind: "sync" | "retry") => {
     setBusy(kind);
     try {
       await api(`/api/tasks/${t.id}/${kind}`, { method: "POST" });
-      toast.success(kind === "sync" ? "Updated" : `Calling ${t.contact.name.split(" ")[0]} again`);
+      toast.success(kind === "sync" ? "Updated" : `Calling ${first} again`);
       onChange();
     } catch (e) {
       toast.error((e as Error).message);
@@ -65,12 +75,23 @@ function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName
       </div>
 
       <p className="ans-q">
-        <b>{t.mode === "EXPLAIN" ? "Explain:" : "Asked:"}</b> {t.questionOrTopic}
-        {docName && t.mode === "EXPLAIN" && ` (${docName})`}
+        <b>{t.mode === "EXPLAIN" ? "Explain" : "Asked"}</b>
+        {t.questionOrTopic}
+        {docName && t.mode === "EXPLAIN" ? ` · ${docName}` : ""}
       </p>
 
-      {t.extractedAnswer ? (
-        <p className="ans-a">{t.extractedAnswer}</p>
+      {brief ? (
+        <div className="ans-a">
+          <p className="ans-headline">{brief.headline}</p>
+          {brief.points.length > 0 && (
+            <ul className="ans-points">
+              {brief.points.map((p, i) => (
+                <li key={i}>{p}</li>
+              ))}
+            </ul>
+          )}
+          {brief.action && <p className="ans-action">→ {brief.action}</p>}
+        </div>
       ) : t.errorMessage ? (
         <p className="ans-a err">{t.errorMessage}</p>
       ) : (
@@ -81,15 +102,19 @@ function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName
       )}
 
       <div className="ans-foot">
-        <span>{t.durationSecs != null ? `${mmss(t.durationSecs)} · ` : ""}{when(t.createdAt)}{t.isSimulated ? " · simulated" : ""}</span>
+        <span>
+          {t.durationSecs != null ? `${mmss(t.durationSecs)} · ` : ""}
+          {when(t.createdAt)}
+          {t.isSimulated ? " · simulated" : ""}
+        </span>
         <span className="grow" />
-        {t.transcriptJson?.length ? (
-          <button className="btn ghost sm" onClick={() => setOpen((o) => !o)}>
+        {finished && (
+          <button className="btn ghost sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
             {open ? "Hide transcript" : "Transcript"}
           </button>
-        ) : null}
+        )}
         {isActive(t.status) && !t.isSimulated && (
-          <button className="btn ghost sm" onClick={() => act("sync")} disabled={!!busy} title="Fetch the latest result from ElevenLabs">
+          <button className="btn ghost sm" onClick={() => act("sync")} disabled={!!busy} title="Fetch the latest result">
             {busy === "sync" ? "Checking…" : "Refresh"}
           </button>
         )}
@@ -99,38 +124,65 @@ function Card({ t, onChange, docName }: { t: Task; onChange: () => void; docName
           </button>
         )}
       </div>
-      {open && <Transcript turns={t.transcriptJson} />}
+      {open && <Transcript taskId={t.id} who={first} />}
     </article>
   );
-}
+});
 
 export default function Feed({ compact = false, refreshKey = 0 }: { compact?: boolean; refreshKey?: number }) {
   const [filter, setFilter] = useState("all");
-  const [batches, setBatches] = useState<Batch[] | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cacheKey = `tasks:${filter}:${compact ? "c" : "f"}`;
+  const [batches, setBatches] = useState<Batch[] | null>(() => peek<Batch[]>(cacheKey) ?? null);
+  const lastSig = useRef("");
 
   const load = useCallback(async () => {
     try {
       const q = FILTERS.find((f) => f.key === filter)?.q ?? "";
       const d = await api<{ batches: Batch[] }>(`/api/tasks${q}`);
-      setBatches(compact ? d.batches.slice(0, 3) : d.batches);
+      const list = compact ? d.batches.slice(0, 3) : d.batches;
+      const sig = JSON.stringify(list);
+      if (sig !== lastSig.current) {
+        // only re-render when something actually changed
+        lastSig.current = sig;
+        put(cacheKey, list);
+        setBatches(list);
+      }
       return d.batches.some((b) => b.tasks.some((t) => isActive(t.status)));
     } catch {
       return false;
     }
-  }, [filter, compact]);
+  }, [filter, compact, cacheKey]);
+
+  useEffect(() => {
+    const cached = peek<Batch[]>(cacheKey);
+    lastSig.current = cached ? JSON.stringify(cached) : "";
+    setBatches(cached ?? null);
+  }, [cacheKey]);
 
   useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
-      const active = await load();
       if (!alive) return;
-      timer.current = setTimeout(tick, active ? 4000 : 15000);
+      if (document.hidden) {
+        timer = setTimeout(tick, 5000); // paused while the tab is in the background
+        return;
+      }
+      const active = await load();
+      if (alive) timer = setTimeout(tick, active ? 3000 : 30000);
     };
+    const onVisible = () => {
+      if (!document.hidden) {
+        clearTimeout(timer);
+        void tick();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
     void tick();
     return () => {
       alive = false;
-      if (timer.current) clearTimeout(timer.current);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load, refreshKey]);
 

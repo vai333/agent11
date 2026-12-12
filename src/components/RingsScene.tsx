@@ -64,7 +64,7 @@ export default function RingsScene({
     if (!el) return;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // lines stay crisp; far fewer pixels to shade
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.setClearColor(0x000000, 0);
     el.appendChild(renderer.domElement);
@@ -194,6 +194,10 @@ export default function RingsScene({
     let lv = 0;
     const clock = new THREE.Clock();
     const loop = () => {
+      if (document.hidden) {
+        raf = requestAnimationFrame(loop); // idle cheaply while the tab is in the background
+        return;
+      }
       const t = clock.getElapsedTime();
       mouse.lerp(tgt, 0.04);
       lv += ((level.current ?? 0) - lv) * 0.08;

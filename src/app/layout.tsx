@@ -2,14 +2,17 @@ import type { Metadata, Viewport } from "next";
 import { Playfair, Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
+// The three display/landing fonts are only used on the story page, so they are not preloaded elsewhere.
 const display = Playfair({
   subsets: ["latin"],
   axes: ["wdth", "opsz"],
   variable: "--font-display",
+  display: "swap",
+  preload: false,
 });
-const sans = Inter_Tight({ subsets: ["latin"], variable: "--font-sans" });
-const ui = Inter({ subsets: ["latin"], variable: "--font-ui" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+const sans = Inter_Tight({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: false });
+const ui = Inter({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: "Agent11 — One voice. Every room.",

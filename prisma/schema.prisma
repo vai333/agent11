@@ -66,6 +66,7 @@ model CallTask {
   callSid           String?
 
   extractedAnswer   String?
+  answerJson        Json?         // { headline, points[], action? }: crisp structured answer
   callSuccessful    String?
   transcriptSummary String?
   transcriptJson    Json?

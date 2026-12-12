@@ -1,26 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { api, maskPhone, type Contact } from "@/lib/client";
+import { drop, useCached } from "@/lib/cache";
 import ContactForm, { draftOf, emptyDraft } from "./ContactForm";
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("");
 
 export default function Contacts() {
   const params = useSearchParams();
-  const [contacts, setContacts] = useState<Contact[] | null>(null);
   const [editing, setEditing] = useState<Contact | "new" | null>(params.get("new") ? "new" : null);
 
+  const { data, reload } = useCached("contacts", () => api<{ contacts: (Contact & { _count?: { callTasks: number } })[] }>("/api/contacts"), 60_000);
+  const contacts = data?.contacts ?? null;
   const load = useCallback(async () => {
-    const d = await api<{ contacts: Contact[] }>("/api/contacts");
-    setContacts(d.contacts);
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+    drop("contacts");
+    await reload();
+  }, [reload]);
 
   const remove = async (c: Contact) => {
     if (!confirm(`Remove ${c.name}? Their past answers will be deleted too.`)) return;

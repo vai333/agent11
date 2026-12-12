@@ -4,6 +4,7 @@ import type { Contact, UserProfile } from "@prisma/client";
 import { z } from "zod";
 import { env } from "./env";
 import { PlanOutput, TranscriptTurn, type PlanOutputT, type TranscriptTurnT } from "../validators";
+import type { Brief } from "../brief";
 
 const MODEL = "gemini-2.5-flash";
 
@@ -150,8 +151,10 @@ export async function planWithGemini(args: {
   audio?: { mime: string; data: string };
   document?: { mime: string; name: string; data: string };
   selectedContacts: Contact[];
+  /** The text came from speech recognition, so names and words may be mis-heard. */
+  dictated?: boolean;
 }): Promise<PlanOutputT> {
-  const { profile, contacts, text, audio, document, selectedContacts } = args;
+  const { profile, contacts, text, audio, document, selectedContacts, dictated } = args;
   const disclosure = profile.transparentDisclosure
     ? `The opening line must clearly say this is ${profile.fullName}'s AI assistant calling on their behalf, in their voice.`
     : `Speak warmly on behalf of ${profile.fullName}.`;
@@ -178,7 +181,7 @@ Rules:
     { text: `DIRECTORY:\n${JSON.stringify(directory(contacts))}` },
     { text: `SELECTED CONTACTS (use if the command names nobody): ${JSON.stringify(selectedContacts.map((c) => c.id))}` },
   ];
-  if (text) parts.push({ text: `TYPED COMMAND: ${text}` });
+  if (text) parts.push({ text: dictated ? `DICTATED COMMAND (speech recognition output; it may mis-hear names and Hindi/English words. Correct them using the directory, e.g. "Abhinov" -> Abhinav, "the CFO" -> the CFO contact): ${text}` : `TYPED COMMAND: ${text}` });
   if (audio) parts.push({ text: "SPOKEN COMMAND (audio):" }, { inlineData: { mimeType: audio.mime, data: audio.data } });
   if (document) parts.push({ text: `ATTACHED DOCUMENT: ${document.name}` }, { inlineData: { mimeType: document.mime, data: document.data } });
 
@@ -186,6 +189,31 @@ Rules:
   const ids = new Set(contacts.map((c) => c.id));
   out.plannedCalls = out.plannedCalls.filter((c) => ids.has(c.contactId));
   return out;
+}
+
+const BriefOut = z.object({ headline: z.string(), points: z.array(z.string()).max(4), action: z.string().nullable().optional() });
+
+/** Terse, structured notes from a finished call: a few-word headline, up to 3 short points, optional action. */
+export async function summarizeCall(args: { owner: string; contactName: string; mode: string; question: string; transcript: TranscriptTurnT[] }): Promise<Brief> {
+  const first = args.contactName.split(" ")[0];
+  const out = await json(
+    BriefOut,
+    [{ text: `OWNER: ${args.owner}\nPERSON CALLED: ${args.contactName}\nMODE: ${args.mode}\nWHAT WAS ASKED / EXPLAINED: ${args.question}\nTRANSCRIPT (Agent = Agent11, Person = ${first}):\n${args.transcript.map((t) => `${t.role === "agent" ? "Agent" : "Person"}: ${t.message}`).join("\n")}` }],
+    `You write terse call notes for a busy executive. Style: crisp fragments, NOT full sentences. Never write "The conversation was...", "The assistant...", or "the user"; call the person by first name (${first}) if you must name them.
+- headline: the answer in 2-8 words ("Dinner at 8:30", "Outage cost ~38L", "Understood, asked about control"). If there was no useful answer: "No clear answer".
+- points: 0-3 short bullets (max 10 words each). Include exact numbers, dates, names, reasons. Skip pleasantries and anything already in the headline. For EXPLAIN calls: how they reacted and any questions they raised.
+- action: a short task for ${args.owner} only if one is needed (a decision, a callback, a missing item); otherwise null.`,
+    {
+      type: Type.OBJECT,
+      properties: {
+        headline: { type: Type.STRING },
+        points: { type: Type.ARRAY, items: { type: Type.STRING } },
+        action: { type: Type.STRING, nullable: true },
+      },
+      required: ["headline", "points", "action"],
+    },
+  );
+  return { headline: out.headline.trim(), points: out.points.map((p) => p.trim()).filter(Boolean).slice(0, 3), action: out.action?.trim() || null };
 }
 
 /** Fast extraction pass when ElevenLabs gives no summary. */

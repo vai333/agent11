@@ -35,6 +35,12 @@ Calls are simulated (no telephony spend). Without `GEMINI_API_KEY` a rule-based 
 
 Optional: put your cloned `voice_id` in `/setup` (enable voice override in the agent's Security tab).
 
+## Voice
+Speak in the Command box: Whisper runs **in your browser** (background worker, nothing leaves the device for transcription) and shows live captions. English uses `whisper-base` (~77 MB), Hindi uses `whisper-small` (~250 MB) to get Devanagari; each downloads once and is cached. With an AI key set, the AI transcribes the audio if the browser model isn't ready.
+
+## Speed
+`vercel.json` pins functions to Singapore (`sin1`) next to the Neon database. Lists load only what cards need; transcripts load on demand.
+
 ## Calling services
 Pick one in Setup:
 - **Bolna** (recommended for India, Hindi/Hinglish): set `BOLNA_API_KEY`, `BOLNA_AGENT_ID`. On a free account, verify each phone you call in the Bolna dashboard first.

@@ -141,19 +141,19 @@ export default function Experience() {
       await until(grid + k * BEAT);
       if (!alive()) return;
       flash(0.9, 0.45);
-      gsap.fromTo(`.fw-${k}`, { opacity: 0, scale: 1.35, filter: "blur(14px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 0.32, ease: "expo.out" });
+      gsap.fromTo(`.fw-${k}`, { opacity: 0, scale: 1.35 }, { opacity: 1, scale: 1, duration: 0.32, ease: "expo.out" });
     }
     await until(grid + flashWords.length * BEAT);
     if (!alive()) return;
     flash(1, 1.1);
     gsap.set(".flash-words", { opacity: 0 });
-    gsap.fromTo(".name-wrap", { opacity: 0, scale: 1.18, filter: "blur(18px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 1.6, ease: "expo.out" });
+    gsap.fromTo(".name-wrap", { opacity: 0, scale: 1.18 }, { opacity: 1, scale: 1, duration: 1.6, ease: "expo.out" });
     gsap.fromTo(".name-sub", { opacity: 0, letterSpacing: "1.2em" }, { opacity: 0.8, letterSpacing: "0.42em", duration: 2.2, ease: "expo.out", delay: 0.3 });
     await sleep(350);
     if (!(await n.speak(storyAudio(s0), s0.say ?? "", 0.6)) || !alive()) return;
     await sleep(350);
     n.bed(0.8, 0.4);
-    gsap.to(".name-wrap, .name-sub", { opacity: 0, filter: "blur(10px)", duration: 0.45, ease: "power2.in" });
+    gsap.to(".name-wrap, .name-sub", { opacity: 0, duration: 0.45, ease: "power2.in" });
     await sleep(250);
 
     // narration scenes: every word flashes in exactly as it is spoken
@@ -184,8 +184,8 @@ export default function Experience() {
           const bold = w.classList.contains("b");
           gsap.fromTo(
             w,
-            { opacity: 0, scale: bold ? 1.4 : 1.12, filter: "blur(10px)" },
-            { opacity: 1, scale: 1, filter: "blur(0px)", duration: bold ? 0.45 : 0.3, ease: "expo.out" },
+            { opacity: 0, scale: bold ? 1.4 : 1.12 },
+            { opacity: 1, scale: 1, duration: bold ? 0.45 : 0.3, ease: "expo.out" },
           );
           if (bold && !words[shown - 1]?.classList.contains("b")) {
             flash(s.tone === "ink" ? 0.35 : 0.5, 0.4);
@@ -200,11 +200,11 @@ export default function Experience() {
       const ok = await spoken;
       stopLoop = true;
       if (!ok || !alive()) return;
-      gsap.set(words, { opacity: 1, scale: 1, filter: "blur(0px)" });
+      gsap.set(words, { opacity: 1, scale: 1 });
       n.bed(0.8, 0.5);
       await sleep(i === STORY.length - 1 ? 500 : 120);
       await new Promise<void>((r) =>
-        gsap.to(gsap.utils.toArray(`.scene-${i} .twi, .scene-${i} .tl`), { opacity: 0, filter: "blur(8px)", duration: 0.22, ease: "power2.in", onComplete: () => r() }),
+        gsap.to(gsap.utils.toArray(`.scene-${i} .twi, .scene-${i} .tl`), { opacity: 0, duration: 0.22, ease: "power2.in", onComplete: () => r() }),
       );
     }
     if (!alive()) return;

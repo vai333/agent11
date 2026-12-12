@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useCached } from "@/lib/cache";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -14,20 +15,16 @@ import { useProfile } from "./AppShell";
 export default function CommandCenter() {
   const params = useSearchParams();
   const { profile } = useProfile();
-  const [contacts, setContacts] = useState<Contact[]>([]);
   const [plan, setPlan] = useState<PlanResult | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [saved, setSaved] = useState(0);
+  const { data: cdata } = useCached("contacts", () => api<{ contacts: Contact[] }>("/api/contacts"), 60_000);
+  const contacts = cdata?.contacts ?? [];
+  const { data: sdata, reload: reloadStats } = useCached("stats", () => api<{ tasks: SavingTask[] }>("/api/stats"), 30_000);
+  const saved = sdata ? totals(byDay(sdata.tasks, 7)).saved : 0;
 
   useEffect(() => {
-    api<{ contacts: Contact[] }>("/api/contacts").then((d) => setContacts(d.contacts)).catch(() => null);
-  }, []);
-
-  useEffect(() => {
-    api<{ tasks: SavingTask[] }>("/api/stats")
-      .then((d) => setSaved(totals(byDay(d.tasks, 7)).saved))
-      .catch(() => null);
-  }, [refreshKey]);
+    if (refreshKey) void reloadStats();
+  }, [refreshKey, reloadStats]);
 
   const onPlanned = useCallback(async (r: PlanResult) => {
     if (r.requireConfirm) {

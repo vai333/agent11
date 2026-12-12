@@ -2,7 +2,8 @@ import "server-only";
 import { Prisma, type CallTask, type Contact, type UserProfile } from "@prisma/client";
 import { prisma } from "./prisma";
 import { env, isSimulation } from "./env";
-import { extractAnswer, simulateWithGemini } from "./gemini";
+import { simulateWithGemini, summarizeCall } from "./gemini";
+import { briefFromText, quickBrief, type Brief } from "../brief";
 import { scriptedSimulation } from "./fallback";
 import { getConversation, normalizeTranscript, startOutboundCall, type XiConversation } from "./elevenlabs";
 import { bolnaAnswer, bolnaDuration, bolnaSettled, bolnaState, getBolnaExecution, parseBolnaTranscript, startBolnaCall, type BolnaExecution } from "./bolna";
@@ -10,26 +11,33 @@ import type { TranscriptTurnT } from "../validators";
 
 type TaskWithContact = CallTask & { contact: Contact };
 
+/** Crisp notes for a finished call: the AI writes them when a key is set, otherwise terse notes from what was said. */
+export async function makeBrief(task: CallTask, transcript: TranscriptTurnT[], fallbackText = ""): Promise<Brief> {
+  if (env.ai() && transcript.some((t) => t.role === "user")) {
+    try {
+      const [contact, profile] = await Promise.all([prisma.contact.findUnique({ where: { id: task.contactId }, select: { name: true } }), prisma.userProfile.findUnique({ where: { id: "default_owner" }, select: { fullName: true } })]);
+      return await summarizeCall({ owner: profile?.fullName ?? "the owner", contactName: contact?.name ?? "Them", mode: task.mode, question: task.questionOrTopic, transcript });
+    } catch {}
+  }
+  return transcript.length ? quickBrief(transcript, fallbackText) : fallbackText ? briefFromText(fallbackText) : { headline: "No answer given", points: [] };
+}
+
+const briefData = (b: Brief) => ({ answerJson: b as unknown as Prisma.InputJsonValue, extractedAnswer: b.headline });
+
 /** Shared by the webhook and the manual sync: turn an ElevenLabs conversation into a dashboard answer. */
 export async function applyConversation(task: CallTask, data: XiConversation) {
   const transcript = normalizeTranscript(data.transcript);
   const dc = data.analysis?.data_collection_results ?? {};
-  let answer = (dc.answer_summary?.value as string | undefined) || data.analysis?.transcript_summary || "";
-  let success = data.analysis?.call_successful ?? "unknown";
-  if (!answer && transcript.length && env.ai()) {
-    try {
-      const x = await extractAnswer({ question: task.questionOrTopic, mode: task.mode, transcript });
-      answer = x.answer;
-      if (success === "unknown") success = x.success ? "success" : "failure";
-    } catch {}
-  }
+  const answer = (dc.answer_summary?.value as string | undefined) || data.analysis?.transcript_summary || "";
+  const success = data.analysis?.call_successful ?? "unknown";
   const userSpoke = transcript.some((t) => t.role === "user");
   const failed = data.status === "failed" || (!userSpoke && transcript.length <= 1);
+  const brief = failed ? null : await makeBrief(task, transcript, answer);
   return prisma.callTask.update({
     where: { id: task.id },
     data: {
       status: failed ? (transcript.length ? "NO_ANSWER" : "FAILED") : "COMPLETED",
-      extractedAnswer: answer || (failed ? null : "Call completed. Open the transcript for details."),
+      ...(brief ? briefData(brief) : { extractedAnswer: null }),
       callSuccessful: success,
       transcriptSummary: data.analysis?.transcript_summary ?? null,
       transcriptJson: transcript as unknown as Prisma.InputJsonValue,
@@ -59,20 +67,11 @@ export async function applyBolna(task: CallTask, ex: BolnaExecution) {
   const userSpoke = transcript.some((t) => t.role === "user");
   if (ex.answered_by_voice_mail || !userSpoke)
     return prisma.callTask.update({ where: { id: task.id }, data: { ...base, status: "NO_ANSWER", errorMessage: ex.answered_by_voice_mail ? "Reached voicemail." : "Nobody spoke on the call." } });
-  let answer = bolnaAnswer(ex);
-  if (!answer && env.ai()) {
-    try {
-      answer = (await extractAnswer({ question: task.questionOrTopic, mode: task.mode, transcript })).answer;
-    } catch {}
-  }
-  if (!answer) {
-    // No summary from Bolna and no AI key: show what the recipient actually said.
-    const said = transcript.filter((t) => t.role === "user").map((t) => t.message).join(" ").replace(/\s+/g, " ").trim();
-    answer = said ? `They said: “${said.length > 280 ? `${said.slice(0, 277)}…` : said}”` : "";
-  }
+  // Bolna's own summary is a narrative paragraph, so it is only a last-resort fallback: we write crisp notes ourselves.
+  const brief = await makeBrief(task, transcript, bolnaAnswer(ex));
   return prisma.callTask.update({
     where: { id: task.id },
-    data: { ...base, status: "COMPLETED", callSuccessful: "success", extractedAnswer: answer || "Call completed. Open the transcript for details.", errorMessage: null },
+    data: { ...base, ...briefData(brief), status: "COMPLETED", callSuccessful: "success", errorMessage: null },
   });
 }
 
@@ -90,11 +89,12 @@ export async function completeSimulation(taskId: string) {
   } catch {
     result = scriptedSimulation({ owner, contact: task.contact, mode: task.mode, questionOrTopic: task.questionOrTopic, firstMessage: task.firstMessage });
   }
+  const brief = await makeBrief(task, result.transcript, result.extractedAnswer);
   await prisma.callTask.updateMany({
     where: { id: taskId, status: { in: ["QUEUED", "DIALING", "IN_PROGRESS"] } },
     data: {
       status: "COMPLETED",
-      extractedAnswer: result.extractedAnswer,
+      ...briefData(brief),
       callSuccessful: "success",
       transcriptJson: result.transcript as unknown as Prisma.InputJsonValue,
       transcriptSummary: result.extractedAnswer,

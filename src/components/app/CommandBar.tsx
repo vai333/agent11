@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Batch, type Contact } from "@/lib/client";
-import { toWav16k } from "@/lib/wav";
+import { encodeWav16k, rms, startCapture, trimSilence, type Capture } from "@/lib/pcm";
+import { loadWhisper, MODEL_MB, transcribe, useWhisper, whisperReady, type Lang } from "@/lib/whisper";
 import { useProfile } from "./AppShell";
 
 const EXAMPLES = [
@@ -16,34 +17,13 @@ const SUGGESTIONS = [
   { label: "Ask the CFO and marketing", text: "Ask the CFO about last week's outage, and have marketing explain the sales dip." },
   { label: "Check in with family", text: "Mummy ko pucho khane mein kya bana hai aur papa ka evening plan jaan lo." },
 ];
-const MAX = 10 * 1024 * 1024;
-
-/* Minimal typing for the browser's built-in speech recognition (Chrome, Edge, Safari). */
-type SpeechResultList = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
-type Recognition = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { resultIndex: number; results: SpeechResultList }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-};
-const getRecognition = (): (new () => Recognition) | null => {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-};
+const MAX_FILE = 10 * 1024 * 1024;
+const MAX_SECS = 40; // longest voice command
+const LIVE_WINDOW = 28; // Whisper's context is 30 s; live captions look at the most recent 28 s
+const QUIET = 0.006; // below this the microphone is basically silent: skip, so Whisper doesn't invent words
+const HALLUCINATIONS = /^(thank you\.?|thanks( for watching)?\.?|you\.?|bye\.?|\.+|…)$/i;
 
 export type PlanResult = { batch: Batch; unmatchedPeople: string[]; planner: string; requireConfirm: boolean };
-
-function pickMime() {
-  if (typeof MediaRecorder === "undefined") return null;
-  for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) if (MediaRecorder.isTypeSupported(m)) return m;
-  return "";
-}
 
 export default function CommandBar({
   contacts,
@@ -54,67 +34,59 @@ export default function CommandBar({
   preselect?: string | null;
   onPlanned: (r: PlanResult) => void;
 }) {
+  const { integrations } = useProfile();
+  const aiOn = Boolean(integrations?.gemini); // an AI key is set: usable as a backup transcriber
+  const whisper = useWhisper();
+
   const [text, setText] = useState("");
   const [ex, setEx] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [selected, setSelected] = useState<string[]>(preselect ? [preselect] : []);
   const [showPeople, setShowPeople] = useState(Boolean(preselect));
   const [busy, setBusy] = useState(false);
-  const [rec, setRec] = useState(false);
-  const { integrations } = useProfile();
-  const serverStt = Boolean(integrations?.gemini); // an AI key is configured: transcribe with Gemini
-  const [starting, setStarting] = useState(false);
   const [busyMsg, setBusyMsg] = useState("Planning…");
-  const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const heard = useRef("");
-  const [caption, setCaption] = useState("");
-  const [lang, setLang] = useState<"en-IN" | "hi-IN">("en-IN");
-  const [canListen, setCanListen] = useState(false);
-  const recog = useRef<Recognition | null>(null);
-  const finalText = useRef("");
-  const stopping = useRef(false);
-  const timeEl = useRef<HTMLElement>(null);
   const [drag, setDrag] = useState(false);
-  const mediaRef = useRef<{ mr: MediaRecorder | null; stream: MediaStream; ctx: AudioContext; raf: number; t: number } | null>(null);
-  const chunks = useRef<Blob[]>([]);
+  const [rec, setRec] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [caption, setCaption] = useState("");
+  const [lang, setLang] = useState<Lang>("english");
+
+  const capture = useRef<Capture | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const raf = useRef(0);
+  const timers = useRef<{ live?: ReturnType<typeof setInterval>; max?: ReturnType<typeof setTimeout> }>({});
+  const liveBusy = useRef(false);
+  const lastLive = useRef<{ text: string; covered: number } | null>(null);
+  const langRef = useRef<Lang>("english");
   const canvas = useRef<HTMLCanvasElement>(null);
+  const timeEl = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const stopRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    setCanListen(Boolean(getRecognition()));
     const saved = localStorage.getItem("a11_lang");
-    if (saved === "hi-IN" || saved === "en-IN") setLang(saved);
+    if (saved === "hindi" || saved === "english") {
+      setLang(saved);
+      langRef.current = saved;
+    }
+  }, []);
+
+  // People who have used voice before get the (cached) model warmed up while the page is idle, so Speak is instant.
+  useEffect(() => {
+    if (!localStorage.getItem("a11_voice_used")) return;
+    const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (nav.connection?.saveData) return;
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const saved = localStorage.getItem("a11_lang") === "hindi" ? "hindi" : "english";
+    const run = () => void loadWhisper(saved).catch(() => null);
+    if (idle) idle(run, { timeout: 6000 });
+    else setTimeout(run, 2500);
   }, []);
 
   useEffect(() => {
-    const t = setInterval(() => setEx((e) => (e + 1) % EXAMPLES.length), 4200);
+    const t = setInterval(() => setEx((e) => (e + 1) % EXAMPLES.length), 5000);
     return () => clearInterval(t);
   }, []);
-
-  // Release the microphone if the page is left mid-recording (and don't submit that partial audio).
-  useEffect(
-    () => () => {
-      const m = mediaRef.current;
-      if (!m) return;
-      cancelAnimationFrame(m.raf);
-      if (recog.current) {
-        stopping.current = false;
-        recog.current.onend = null;
-        recog.current.abort();
-        recog.current = null;
-      }
-      if (m.mr) {
-        m.mr.onstop = null;
-        try {
-          m.mr.stop();
-        } catch {}
-      }
-      m.stream.getTracks().forEach((t) => t.stop());
-      void m.ctx.close();
-      mediaRef.current = null;
-    },
-    [],
-  );
 
   useEffect(() => {
     if (preselect) {
@@ -123,130 +95,100 @@ export default function CommandBar({
     }
   }, [preselect]);
 
-  const submit = async (audio?: Blob, spoken?: string, fallback?: string) => {
-    const cmd = (spoken ?? text).trim();
-    if (!cmd && !audio && !file) {
-      toast.error("Say or type a command first.");
-      return;
-    }
-    const fd = new FormData();
-    if (cmd) fd.append("textCommand", cmd);
-    if (audio) fd.append("audio", new File([audio], `command.${audio.type.includes("wav") ? "wav" : audio.type.includes("mp4") ? "m4a" : "webm"}`, { type: audio.type }));
-    if (file) fd.append("document", file);
-    fd.append("selectedContactIds", JSON.stringify(selected));
-    setBusyMsg(audio ? "Transcribing…" : "Planning…");
-    setBusy(true);
-    try {
-      const r = await api<PlanResult>("/api/plan", { method: "POST", body: fd });
-      onPlanned(r);
-      setText("");
-      setFile(null);
-    } catch (e) {
-      if (audio && fallback) {
-        // AI transcription failed: fall back to what the browser heard
-        toast.message("Used the browser's transcript instead.");
-        setBusy(false);
-        void submit(undefined, fallback);
+  /** Send a command to the planner: typed/dictated text, an uploaded WAV, or both with a document. */
+  const submit = useCallback(
+    async (opts: { spoken?: string; audio?: Blob } = {}) => {
+      const cmd = (opts.spoken ?? text).trim();
+      if (!cmd && !opts.audio && !file) {
+        toast.error("Say or type a command first.");
         return;
       }
-      toast.error((e as Error).message);
+      const fd = new FormData();
+      if (cmd) fd.append("textCommand", cmd);
+      if (opts.spoken) fd.append("voice", "1"); // dictated: the planner fixes mis-hearings using your contacts
+      if (opts.audio) fd.append("audio", new File([opts.audio], "command.wav", { type: "audio/wav" }));
+      if (file) fd.append("document", file);
+      fd.append("selectedContactIds", JSON.stringify(selected));
+      setBusyMsg(opts.audio ? "Transcribing…" : "Planning…");
+      setBusy(true);
+      try {
+        const r = await api<PlanResult>("/api/plan", { method: "POST", body: fd });
+        onPlanned(r);
+        setText("");
+        setFile(null);
+        setCaption("");
+      } catch (e) {
+        toast.error((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [text, file, selected, onPlanned],
+  );
+
+  /* ------------------------------ voice ------------------------------ */
+
+  const cleanup = useCallback(() => {
+    cancelAnimationFrame(raf.current);
+    clearInterval(timers.current.live);
+    clearTimeout(timers.current.max);
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+  }, []);
+
+  /** Live captions: every second, transcribe the most recent audio in the background worker. */
+  const liveTick = useCallback(async () => {
+    const c = capture.current;
+    if (!c || liveBusy.current || !whisperReady(langRef.current) || c.seconds() < 0.9) return;
+    const win = trimSilence(c.tail(LIVE_WINDOW));
+    if (win.length < 16000 * 0.4) return;
+    liveBusy.current = true;
+    const covered = c.seconds();
+    try {
+      const t = await transcribe(win, langRef.current);
+      if (capture.current && t && !HALLUCINATIONS.test(t)) {
+        lastLive.current = { text: t, covered };
+        setCaption(covered > LIVE_WINDOW ? `… ${t}` : t);
+      }
+    } catch {
+      /* the final pass below reports problems */
     } finally {
-      setBusy(false);
+      liveBusy.current = false;
     }
-  };
+  }, []);
 
   const startRec = async () => {
-    if (starting) return;
-    const mime = pickMime();
-    if (mime === null || !navigator.mediaDevices?.getUserMedia) {
+    if (starting || rec) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
       toast.error("This browser can't record audio. Type the command instead.");
       return;
     }
-    let stream: MediaStream;
     setStarting(true); // instant feedback while the browser asks for the microphone
+    let s: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
       setStarting(false);
       toast.error("Microphone access was blocked. Allow it in the browser's site settings, or type instead.");
       return;
     }
+    try {
+      stream.current = s;
+      capture.current = await startCapture(s);
+    } catch {
+      cleanup();
+      setStarting(false);
+      toast.error("Couldn't start the microphone. Try again, or type the command.");
+      return;
+    }
+    void loadWhisper(langRef.current).catch(() => null); // first time: downloads the speech model while you talk (cached afterwards)
+    setCaption("");
+    lastLive.current = null;
+    setRec(true);
     setStarting(false);
-    const SR = getRecognition();
-    let mr: MediaRecorder | null = null;
-    heard.current = "";
-    if (SR) {
-      // Live captions from the browser while you speak. With an AI key they are only a preview and a fallback;
-      // without one they become the command.
-      finalText.current = "";
-      stopping.current = false;
-      setCaption("");
-      const r = new SR();
-      r.continuous = true;
-      r.interimResults = true;
-      r.lang = lang;
-      r.onresult = (e) => {
-        let interim = "";
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const res = e.results[i];
-          if (res.isFinal) finalText.current += `${res[0].transcript} `;
-          else interim += res[0].transcript;
-        }
-        const line = `${finalText.current}${interim}`.trim();
-        heard.current = line;
-        setCaption(line);
-      };
-      r.onerror = (e) => {
-        if (!serverStt && (e.error === "not-allowed" || e.error === "service-not-allowed")) toast.error("Speech recognition was blocked. Allow the microphone, or type instead.");
-      };
-      r.onend = () => {
-        if (!stopping.current) {
-          try {
-            r.start(); // browsers end recognition after a pause; keep listening until the user stops
-          } catch {}
-          return;
-        }
-        recog.current = null;
-        if (serverStt) return; // the recording below is sent to the AI instead
-        const said = finalText.current.trim();
-        if (said) void submit(undefined, said);
-        else toast.error("I didn't catch that. Try again, a little closer to the microphone, or type it.");
-      };
-      recog.current = r;
-      try {
-        r.start();
-      } catch {}
-    }
-    if (serverStt || !SR) {
-      // Record real audio and send it to the AI for transcription + planning.
-      mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      chunks.current = [];
-      const rec = mr;
-      rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
-      rec.onstop = async () => {
-        const raw = new Blob(chunks.current, { type: rec.mimeType || "audio/webm" });
-        if (raw.size < 1200) {
-          toast.error("That recording was empty. Hold the mic and speak for a second or two.");
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 350)); // let the last speech-recognition result land for the fallback
-        const fallback = (finalText.current.trim() || heard.current).trim();
-        try {
-          void submit(await toWav16k(raw), undefined, fallback || undefined);
-        } catch {
-          if (fallback) void submit(undefined, fallback);
-          else toast.error("I couldn't read that recording. Try again, or type it.");
-        }
-      };
-      rec.start(250);
-    }
-    maxTimer.current = setTimeout(() => stopRecRef.current?.(), 90_000); // keep uploads small: 90 seconds max
-    // waveform: light-weight loop. No React state per frame, canvas sized once, ~30 fps.
-    const ctx = new AudioContext();
-    const an = ctx.createAnalyser();
-    an.fftSize = 512;
-    an.smoothingTimeConstant = 0.6;
-    ctx.createMediaStreamSource(stream).connect(an);
+
+    // waveform: sized once, ~30 fps, written to the canvas only (no React work per frame)
+    const an = capture.current.analyser;
     const buf = new Uint8Array(an.fftSize);
     const BARS = 48;
     const t0 = performance.now();
@@ -255,9 +197,8 @@ export default function CommandBar({
     let frame = 0;
     let dims = { w: 0, h: 0 };
     const draw = (now: number) => {
-      if (!mediaRef.current) return;
-      mediaRef.current.raf = requestAnimationFrame(draw);
-      if (now - last < 33) return; // cap at ~30 fps
+      raf.current = requestAnimationFrame(draw);
+      if (now - last < 33) return;
       last = now;
       const sec = Math.floor((now - t0) / 1000);
       if (sec !== lastSec && timeEl.current) {
@@ -267,7 +208,6 @@ export default function CommandBar({
       const c = canvas.current;
       if (!c) return;
       if (frame++ % 30 === 0 || !dims.w) {
-        // measure rarely; only touch width/height when the size really changed
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = Math.round(c.clientWidth * dpr);
         const h = Math.round(c.clientHeight * dpr);
@@ -294,40 +234,107 @@ export default function CommandBar({
         g.fillRect(i * bw + 1, (dims.h - bh) / 2, Math.max(2, bw - 3), bh);
       }
     };
-    mediaRef.current = { mr, stream, ctx, raf: 0, t: t0 };
-    setRec(true);
-    mediaRef.current.raf = requestAnimationFrame(draw);
+    raf.current = requestAnimationFrame(draw);
+    timers.current.live = setInterval(() => void liveTick(), 1000);
+    timers.current.max = setTimeout(() => stopRef.current(), MAX_SECS * 1000);
   };
 
-  const stopRecRef = useRef<(() => void) | null>(null);
-  const stopRec = () => {
-    if (maxTimer.current) clearTimeout(maxTimer.current);
-    const m = mediaRef.current;
-    if (!m) return;
-    cancelAnimationFrame(m.raf);
-    mediaRef.current = null;
-    if (recog.current) {
-      stopping.current = true;
-      recog.current.stop(); // onend then submits what was heard
-    }
-    m.mr?.stop();
-    m.stream.getTracks().forEach((t) => t.stop());
-    void m.ctx.close();
+  const stopRec = async () => {
+    const c = capture.current;
+    if (!c) return;
+    capture.current = null;
+    cleanup();
     setRec(false);
+    const all = c.stop();
+    const pcm = trimSilence(all); // only the speech: faster and fewer made-up words
+    if (all.length < 16000 * 0.5 || pcm.length < 16000 * 0.4) {
+      toast.error(all.length < 16000 * 0.5 ? "That was too short. Hold on a little longer while you speak." : "I couldn't hear anything. Check your microphone and try again.");
+      setCaption("");
+      return;
+    }
+    setBusyMsg("Transcribing…");
+    setBusy(true);
+    try {
+      if (whisperReady(langRef.current)) {
+        // Wait out any live pass first (it may already cover everything you said).
+        while (liveBusy.current) await new Promise((r) => setTimeout(r, 60));
+        const total = all.length / 16000;
+        const live = lastLive.current;
+        const said =
+          live && total <= LIVE_WINDOW && total - live.covered < 0.8
+            ? live.text.trim() // the live caption is current: no second pass needed
+            : (
+                await Promise.race([
+                  transcribe(new Float32Array(pcm), langRef.current),
+                  new Promise<string>((_, rej) => setTimeout(() => rej(new Error("Transcription is taking too long.")), 30_000)),
+                ])
+              ).trim();
+        if (said && !HALLUCINATIONS.test(said)) {
+          localStorage.setItem("a11_voice_used", "1");
+          setBusy(false);
+          await submit({ spoken: said });
+          return;
+        }
+        toast.error("I didn't catch that. Try again a little closer to the microphone, or type it.");
+      } else if (aiOn) {
+        setBusy(false);
+        await submit({ audio: encodeWav16k(pcm) }); // model still downloading: the AI transcribes the audio instead
+        return;
+      } else {
+        toast.error("The speech model is still downloading. Try again in a moment, or type the command.");
+      }
+    } catch (e) {
+      if (aiOn) {
+        setBusy(false);
+        await submit({ audio: encodeWav16k(pcm) });
+        return;
+      }
+      toast.error((e as Error).message || "Transcription failed. Type the command instead.");
+    }
+    setBusy(false);
+    setCaption("");
   };
-  stopRecRef.current = stopRec;
+  stopRef.current = () => void stopRec();
+
+  // release the microphone if the page is left mid-recording
+  useEffect(
+    () => () => {
+      cleanup();
+      capture.current?.stop();
+      capture.current = null;
+    },
+    [cleanup],
+  );
+
+  /* ------------------------------ files & people ------------------------------ */
 
   const takeFile = (f?: File | null) => {
     if (!f) return;
     if (!/\.(pdf|txt|md)$/i.test(f.name)) return toast.error("Attach a PDF, TXT or MD file.");
-    if (f.size > MAX) return toast.error("That file is over 10 MB.");
+    if (f.size > MAX_FILE) return toast.error("That file is over 10 MB.");
     setFile(f);
     setShowPeople(true);
   };
-
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-
   const empty = !text.trim() && !file && !rec;
+  const pickLang = () => {
+    const next: Lang = lang === "english" ? "hindi" : "english";
+    setLang(next);
+    langRef.current = next;
+    localStorage.setItem("a11_lang", next);
+  };
+
+  const modelLine =
+    whisper.status === "loading"
+      ? whisper.progress >= 99
+        ? "Preparing the voice model…"
+        : `Downloading the ${lang === "hindi" ? "Hindi " : ""}voice model (${MODEL_MB[lang]} MB, first time only)… ${whisper.progress}%`
+      : whisper.status === "error"
+        ? aiOn
+          ? "Live captions unavailable; the AI will transcribe when you stop."
+          : "Voice model couldn't load. Type the command instead."
+        : "";
+
   return (
     <>
       <div
@@ -347,14 +354,15 @@ export default function CommandBar({
           <div>
             <div className="composer-rec">
               <span className="rec-dot" />
-              <span className="rec-time">Listening <b ref={timeEl}>0</b>s</span>
+              <span className="rec-time">
+                Listening <b ref={timeEl}>0</b>s
+              </span>
               <canvas ref={canvas} className="composer-wave" />
             </div>
-            {canListen && (
-              <p className="live-caption" aria-live="polite">
-                {caption || "Start speaking…"}
-              </p>
-            )}
+            <p className="live-caption" aria-live="polite">
+              {caption || (whisperReady(lang) ? "Start speaking…" : "Listening…")}
+            </p>
+            {modelLine && <p className="muted small">{modelLine}</p>}
           </div>
         ) : (
           <textarea
@@ -374,7 +382,9 @@ export default function CommandBar({
         {file && (
           <span className="attach">
             📄 {file.name} ({(file.size / 1024).toFixed(0)} KB)
-            <button onClick={() => setFile(null)} aria-label="Remove file">✕</button>
+            <button onClick={() => setFile(null)} aria-label="Remove file">
+              ✕
+            </button>
           </span>
         )}
 
@@ -391,26 +401,28 @@ export default function CommandBar({
 
         <div className="composer-bar">
           <div className="tools">
-            <button className={`tool ${rec ? "rec" : ""}`} onClick={rec ? stopRec : startRec} disabled={busy || starting}>
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+            <button
+              className={`tool ${rec ? "rec" : ""}`}
+              onClick={rec ? () => void stopRec() : startRec}
+              onPointerEnter={() => void loadWhisper(langRef.current).catch(() => null)}
+              onFocus={() => void loadWhisper(langRef.current).catch(() => null)}
+              disabled={busy || starting}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor" />
+                <path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
+              </svg>
               {rec ? "Stop & plan" : starting ? "Starting mic…" : "Speak"}
             </button>
-            {canListen && !rec && (
-              <button
-                className="tool"
-                onClick={() => {
-                  const next = lang === "en-IN" ? "hi-IN" : "en-IN";
-                  setLang(next);
-                  localStorage.setItem("a11_lang", next);
-                }}
-                title="Language you will speak in"
-                aria-label={`Speaking language: ${lang === "hi-IN" ? "Hindi" : "English"}. Click to switch.`}
-              >
-                {lang === "hi-IN" ? "हिन्दी" : "English"}
+            {!rec && (
+              <button className="tool" onClick={pickLang} title="Language you will speak in" aria-label={`Speaking language: ${lang === "hindi" ? "Hindi" : "English"}. Click to switch.`}>
+                {lang === "hindi" ? "हिन्दी" : "English"}
               </button>
             )}
             <button className="tool" onClick={() => fileInput.current?.click()} disabled={busy || rec} title="PDF, TXT or MD, up to 10 MB">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" /></svg>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.5 3.5 0 015 5l-8.6 8.6a2 2 0 01-2.8-2.8l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+              </svg>
               Attach file
             </button>
             <input ref={fileInput} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => takeFile(e.target.files?.[0])} />

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/client";
+import { useCached } from "@/lib/cache";
 import { ASSUME, byDay, fmtDur, totals, type Day, type SavingTask } from "@/lib/savings";
 
 const W = 720;
@@ -77,12 +78,9 @@ function Chart({ days }: { days: Day[] }) {
 }
 
 export default function Insights() {
-  const [tasks, setTasks] = useState<SavingTask[] | null>(null);
+  const { data } = useCached("stats", () => api<{ tasks: SavingTask[] }>("/api/stats"), 30_000);
+  const tasks = data?.tasks ?? null;
   const [range, setRange] = useState<7 | 30>(7);
-
-  useEffect(() => {
-    api<{ tasks: SavingTask[] }>("/api/stats").then((d) => setTasks(d.tasks)).catch(() => setTasks([]));
-  }, []);
 
   const days = useMemo(() => byDay(tasks ?? [], range), [tasks, range]);
   const t = useMemo(() => totals(days), [days]);

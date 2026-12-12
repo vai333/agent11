@@ -21,6 +21,7 @@ export async function POST(req: Request) {
     return bad("Send the command as multipart/form-data.");
   }
   const text = String(form.get("textCommand") ?? "").trim();
+  const dictated = form.get("voice") === "1";
   const audio = form.get("audio");
   const doc = form.get("document");
   let selectedIds: string[] = [];
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
         profile,
         contacts,
         text: text || undefined,
+        dictated,
         audio: hasAudio ? { mime: ((audio as File).type || "audio/webm").split(";")[0], data: Buffer.from(await (audio as File).arrayBuffer()).toString("base64") } : undefined,
         document: docInfo ? { mime: docInfo.mime, name: docInfo.name, data: docInfo.buf.toString("base64") } : undefined,
         selectedContacts: selected,
