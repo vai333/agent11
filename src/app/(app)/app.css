@@ -46,7 +46,7 @@ html:has(.shell), body:has(.shell) { height: auto; overflow: visible; background
 .top { position: sticky; top: 0; z-index: 30; background: var(--tone); border-bottom: 1px solid var(--line); transition: background-color 0.9s var(--ease); }
 .top-in { max-width: 1080px; margin: 0 auto; height: 72px; padding: 0 24px; display: flex; align-items: center; gap: 28px; }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; }
-.wordmark b { font-family: var(--font-display), serif; font-variation-settings: "wdth" 87.5, "opsz" 1200; font-weight: 500; text-transform: uppercase; font-variant-numeric: lining-nums; font-size: 26px; line-height: 1; letter-spacing: -0.01em; padding-top: 3px; }
+.wordmark b { font-family: var(--font-display), serif; font-variation-settings: "wdth" 92, "opsz" 40; font-weight: 600; text-transform: uppercase; font-variant-numeric: lining-nums; font-size: 26px; line-height: 1; letter-spacing: -0.01em; padding-top: 3px; }
 .mark { width: 28px; height: 28px; transition: transform 1.2s var(--ease); }
 .wordmark:hover .mark { transform: rotate(180deg); }
 .tabs-nav { position: relative; display: flex; gap: 2px; flex: 1; }
@@ -76,7 +76,7 @@ html:has(.shell), body:has(.shell) { height: auto; overflow: visible; background
 .page > *:nth-child(n+5) { animation-delay: 0.24s; }
 .page.wide { max-width: 1080px; }
 .page-head { margin-bottom: 28px; }
-.h1, .h2, .hero-num, .stat .v { font-family: var(--font-display), "Didot", serif; font-variation-settings: "wdth" 87.5, "opsz" 1200; font-weight: 500; font-variant-numeric: lining-nums; text-transform: uppercase; letter-spacing: -0.012em; }
+.h1, .h2, .hero-num, .stat .v { font-family: var(--font-display), "Didot", serif; font-variation-settings: "wdth" 92, "opsz" 40; font-weight: 600; font-variant-numeric: lining-nums; text-transform: uppercase; letter-spacing: -0.012em; }
 .h1 { font-size: clamp(44px, 6.4vw, 84px); line-height: 0.88; text-wrap: balance; }
 .h2 { font-size: clamp(28px, 3.2vw, 38px); line-height: 0.92; }
 .h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
