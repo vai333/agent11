@@ -44,7 +44,7 @@ function Chart({ days }: { days: Day[] }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" role="img" aria-label="Time you would have spent without Agent11 compared with the time you actually spent, per day">
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="#e7e4dd" strokeDasharray={t === 0 ? "0" : "3 4"} />
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="rgba(22,20,15,0.14)" strokeDasharray={t === 0 ? "0" : "3 4"} />
             <text x={PAD.l - 8} y={y(t) + 4} textAnchor="end">{axisLabel(t)}</text>
           </g>
         ))}
@@ -62,10 +62,10 @@ function Chart({ days }: { days: Day[] }) {
                 onMouseLeave={() => setHover(null)}
                 onClick={() => setHover(hover === i ? null : i)}
               />
-              <rect x={cx - bw - 1.5} y={y(d.without)} width={bw} height={Math.max(0, y(0) - y(d.without))} rx="4" fill="#d6d2c7" pointerEvents="none" />
-              <rect x={cx + 1.5} y={y(d.with)} width={bw} height={Math.max(0, y(0) - y(d.with))} rx="4" fill="#14130f" pointerEvents="none" />
+              <rect x={cx - bw - 1.5} y={y(d.without)} width={bw} height={Math.max(0, y(0) - y(d.without))} rx="4" fill="rgba(22,20,15,0.16)" pointerEvents="none" />
+              <rect x={cx + 1.5} y={y(d.with)} width={bw} height={Math.max(0, y(0) - y(d.with))} rx="4" fill="#3D7A5D" pointerEvents="none" />
               {i % every === 0 && (
-                <text x={cx} y={H - 12} textAnchor="middle" fontWeight={i === days.length - 1 ? 700 : 400} fill={i === days.length - 1 ? "#14130f" : undefined}>
+                <text x={cx} y={H - 12} textAnchor="middle" fontWeight={i === days.length - 1 ? 700 : 400} fill={i === days.length - 1 ? "#3D7A5D" : undefined}>
                   {days.length > 14 ? d.date.getDate() : i === days.length - 1 ? "Today" : dayName(d.date)}
                 </text>
               )}
@@ -132,8 +132,8 @@ export default function Insights() {
             <div className="row between wrap">
               <h2 className="h3">Per day</h2>
               <div className="legend">
-                <span><i style={{ background: "#d6d2c7" }} /> Without Agent11</span>
-                <span><i style={{ background: "#14130f" }} /> With Agent11</span>
+                <span><i style={{ background: "rgba(22,20,15,0.16)" }} /> Without Agent11</span>
+                <span><i style={{ background: "#3D7A5D" }} /> With Agent11</span>
               </div>
             </div>
             {empty ? (

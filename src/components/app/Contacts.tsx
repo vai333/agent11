@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { toneOf } from "@/lib/tone";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -56,7 +57,7 @@ export default function Contacts() {
           {contacts.map((c) => (
             <article key={c.id} className="person-card">
               <div className="row">
-                <span className="avatar">{initials(c.name)}</span>
+                <span className={`avatar t${toneOf(c.name)}`}>{initials(c.name)}</span>
                 <div className="grow">
                   <strong className="h3">{c.name}</strong>
                   <p className="meta">{c.role}</p>

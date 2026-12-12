@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toneOf } from "@/lib/tone";
 import { toast } from "sonner";
 import { api, type Batch, type Contact, type Task } from "@/lib/client";
 
@@ -104,7 +105,7 @@ export default function PlanReview({
           return (
             <article key={d.id} className={`plan-item ${d.removed ? "removed" : ""}`}>
               <div className="plan-head">
-                <span className="avatar">{initials(c.name)}</span>
+                <span className={`avatar t${toneOf(c.name)}`}>{initials(c.name)}</span>
                 <div className="who">
                   <strong>{c.name}</strong>
                   <span className="muted small">{c.role}</span>

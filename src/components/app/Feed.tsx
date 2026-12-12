@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { toneOf } from "@/lib/tone";
 import Link from "next/link";
 import { toast } from "sonner";
 import { api, isActive, mmss, STATUS, when, type Batch, type Task, type Turn } from "@/lib/client";
@@ -63,7 +64,7 @@ const Card = memo(function Card({ t, onChange, docName }: { t: Task; onChange: (
   return (
     <article className={`ans ${st.tone === "live" ? "live" : ""}`}>
       <div className="ans-head">
-        <span className="avatar">{initials(t.contact.name)}</span>
+        <span className={`avatar t${toneOf(t.contact.name)}`}>{initials(t.contact.name)}</span>
         <div className="who">
           <strong>{t.contact.name}</strong>
           <span>{t.contact.role}</span>

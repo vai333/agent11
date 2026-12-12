@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { pageTone } from "@/lib/tone";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Toaster } from "sonner";
@@ -56,6 +57,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  // One pill glides between tabs (transform + width only, so it stays smooth).
+  const navRef = useRef<HTMLElement>(null);
+  const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = navRef.current?.querySelector<HTMLElement>("a.on");
+      setInd(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
+    };
+    place();
+    window.addEventListener("resize", place);
+    void document.fonts?.ready.then(place);
+    return () => window.removeEventListener("resize", place);
+  }, [path]);
+
   const sim = profile ? profile.simulationMode || integrations?.simulationForcedByEnv : true;
   const liveMissing =
     profile &&
@@ -65,13 +80,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <ProfileCtx.Provider value={{ profile, integrations, webhookUrl, live, refresh, save }}>
-      <div className="shell">
+      <div className="shell" data-tone={pageTone(path)}>
         <header className="top">
           <div className="top-in">
             <Link href="/" className="wordmark" aria-label="Agent11 home">
-              Agent<span>11</span>
+              <Rings />
+              <b>Agent11</b>
             </Link>
-            <nav className="tabs-nav" aria-label="Main">
+            <nav className="tabs-nav" aria-label="Main" ref={navRef}>
+              <span className="nav-ind" aria-hidden style={ind ? { transform: `translateX(${ind.x}px)`, width: ind.w, opacity: 1 } : { opacity: 0 }} />
               {NAV.map((n) => (
                 <Link key={n.href} href={n.href} className={path?.startsWith(n.href) ? "on" : ""} aria-current={path?.startsWith(n.href) ? "page" : undefined}>
                   {n.label}
@@ -96,10 +113,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="main">{children}</main>
+        <main className="main" key={path ?? ""}>{children}</main>
         {profile && !profile.onboardingCompleted && <Onboarding />}
         <Toaster position="bottom-center" toastOptions={{ className: "toast" }} />
       </div>
     </ProfileCtx.Provider>
+  );
+}
+
+/** The landing page's five rings, as a tiny mark. */
+function Rings() {
+  const c = ["#8E44C9", "#2E9E6A", "#2B7BC0", "#F07B2E", "#E0524A"];
+  return (
+    <svg className="mark" viewBox="0 0 28 28" aria-hidden>
+      {c.map((col, i) => (
+        <circle key={col} cx="14" cy="14" r={13 - i * 2.4} fill="none" stroke={col} strokeWidth="1.6" />
+      ))}
+    </svg>
   );
 }

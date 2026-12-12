@@ -221,7 +221,7 @@ export default function CommandBar({
       const g = c.getContext("2d")!;
       an.getByteTimeDomainData(buf);
       g.clearRect(0, 0, dims.w, dims.h);
-      g.fillStyle = "#8a5f12";
+      g.fillStyle = "#16140F";
       const step = Math.floor(buf.length / BARS);
       const bw = dims.w / BARS;
       for (let i = 0; i < BARS; i++) {

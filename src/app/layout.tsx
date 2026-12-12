@@ -8,7 +8,7 @@ const display = Playfair({
   axes: ["wdth", "opsz"],
   variable: "--font-display",
   display: "swap",
-  preload: false,
+  preload: true,
 });
 const sans = Inter_Tight({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: false });
 const ui = Inter({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
