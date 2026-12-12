@@ -54,6 +54,7 @@ export type Profile = {
   transparentDisclosure: boolean;
   requireConfirmDispatch: boolean;
   simulationMode: boolean;
+  voiceProvider: "ELEVENLABS" | "BOLNA";
   onboardingCompleted: boolean;
 };
 
@@ -63,6 +64,8 @@ export type Integrations = {
   agent: boolean;
   phone: boolean;
   webhookSecret: boolean;
+  bolnaKey: boolean;
+  bolnaAgent: boolean;
   simulationForcedByEnv: boolean;
   database: boolean;
 };

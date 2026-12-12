@@ -57,7 +57,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const sim = profile ? profile.simulationMode || integrations?.simulationForcedByEnv : true;
-  const liveMissing = profile && !sim && integrations && (!integrations.elevenlabs || !integrations.agent || !integrations.phone);
+  const liveMissing =
+    profile &&
+    !sim &&
+    integrations &&
+    (profile.voiceProvider === "BOLNA" ? !integrations.bolnaKey || !integrations.bolnaAgent : !integrations.elevenlabs || !integrations.agent || !integrations.phone);
 
   return (
     <ProfileCtx.Provider value={{ profile, integrations, webhookUrl, live, refresh, save }}>
@@ -88,7 +92,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         )}
         {liveMissing && (
           <div className="notice bad">
-            Live calls are on, but ElevenLabs isn&apos;t fully connected yet. <Link href="/setup">Finish setup</Link>
+            Live calls are on, but {profile?.voiceProvider === "BOLNA" ? "Bolna" : "ElevenLabs"} isn&apos;t fully connected yet. <Link href="/setup">Finish setup</Link>
           </div>
         )}
 

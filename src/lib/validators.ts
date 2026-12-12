@@ -40,6 +40,7 @@ export const ProfileInput = z.object({
   transparentDisclosure: z.boolean().optional(),
   requireConfirmDispatch: z.boolean().optional(),
   simulationMode: z.boolean().optional(),
+  voiceProvider: z.enum(["ELEVENLABS", "BOLNA"]).optional(),
   onboardingCompleted: z.boolean().optional(),
 });
 

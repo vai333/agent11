@@ -8,6 +8,10 @@ export const env = {
   phoneId: (p?: UserProfile | null) => p?.phoneNumberId || process.env.ELEVENLABS_PHONE_NUMBER_ID || "",
   webhookSecret: () => process.env.ELEVENLABS_WEBHOOK_SECRET || "",
   voiceId: (p?: UserProfile | null) => p?.voiceId || process.env.ELEVENLABS_DEFAULT_VOICE_ID || "",
+  bolnaKey: () => process.env.BOLNA_API_KEY || "",
+  bolnaAgent: () => process.env.BOLNA_AGENT_ID || "",
+  bolnaFrom: () => process.env.BOLNA_FROM_NUMBER || "",
+  bolnaWebhookToken: () => process.env.BOLNA_WEBHOOK_TOKEN || "",
   appUrl: () => process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
 };
 
@@ -23,6 +27,8 @@ export function integrationStatus(p: UserProfile) {
     agent: Boolean(env.agentId(p)),
     phone: Boolean(env.phoneId(p)),
     webhookSecret: Boolean(env.webhookSecret()),
+    bolnaKey: Boolean(env.bolnaKey()),
+    bolnaAgent: Boolean(env.bolnaAgent()),
     simulationForcedByEnv: process.env.AGENT11_SIMULATION_MODE === "true",
     database: Boolean(process.env.DATABASE_URL),
   };

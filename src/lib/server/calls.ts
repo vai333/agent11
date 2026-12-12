@@ -5,6 +5,7 @@ import { env, isSimulation } from "./env";
 import { extractAnswer, simulateWithGemini } from "./gemini";
 import { scriptedSimulation } from "./fallback";
 import { getConversation, normalizeTranscript, startOutboundCall, type XiConversation } from "./elevenlabs";
+import { bolnaAnswer, bolnaState, getBolnaExecution, parseBolnaTranscript, startBolnaCall, type BolnaExecution } from "./bolna";
 import type { TranscriptTurnT } from "../validators";
 
 type TaskWithContact = CallTask & { contact: Contact };
@@ -35,6 +36,38 @@ export async function applyConversation(task: CallTask, data: XiConversation) {
       durationSecs: data.metadata?.call_duration_secs ?? null,
       errorMessage: failed ? data.metadata?.termination_reason ?? "The call did not connect." : null,
     },
+  });
+}
+
+/** Bolna: turn an execution into a dashboard answer. Does nothing while the call is still going. */
+export async function applyBolna(task: CallTask, ex: BolnaExecution) {
+  const state = bolnaState(ex.status);
+  if (state === "dialing") return null;
+  if (state === "active") {
+    if (task.status === "DIALING") await prisma.callTask.update({ where: { id: task.id }, data: { status: "IN_PROGRESS" } });
+    return null;
+  }
+  const transcript = parseBolnaTranscript(ex.transcript);
+  const durationSecs = ex.conversation_duration != null ? Math.round(ex.conversation_duration) : null;
+  const base = { transcriptJson: transcript as unknown as Prisma.InputJsonValue, durationSecs, transcriptSummary: ex.summary ?? null };
+  if (state === "no_answer")
+    return prisma.callTask.update({ where: { id: task.id }, data: { ...base, status: "NO_ANSWER", errorMessage: ex.termination_reason ? `No answer (${ex.termination_reason}).` : "No answer." } });
+  if (state === "failed") {
+    const why = ex.status === "balance-low" ? "Your Bolna balance is too low to place this call." : ex.error_message || ex.termination_reason || `Call ${ex.status}.`;
+    return prisma.callTask.update({ where: { id: task.id }, data: { ...base, status: "FAILED", errorMessage: String(why).slice(0, 400) } });
+  }
+  const userSpoke = transcript.some((t) => t.role === "user");
+  if (ex.answered_by_voice_mail || !userSpoke)
+    return prisma.callTask.update({ where: { id: task.id }, data: { ...base, status: "NO_ANSWER", errorMessage: ex.answered_by_voice_mail ? "Reached voicemail." : "Nobody spoke on the call." } });
+  let answer = bolnaAnswer(ex);
+  if (!answer && env.gemini()) {
+    try {
+      answer = (await extractAnswer({ question: task.questionOrTopic, mode: task.mode, transcript })).answer;
+    } catch {}
+  }
+  return prisma.callTask.update({
+    where: { id: task.id },
+    data: { ...base, status: "COMPLETED", callSuccessful: "success", extractedAnswer: answer || "Call completed. Open the transcript for details.", errorMessage: null },
   });
 }
 
@@ -97,7 +130,7 @@ export async function liveBudget() {
   const raw = process.env.AGENT11_LIVE_MINUTES_BUDGET;
   const budgetSecs = raw && Number(raw) > 0 ? Number(raw) * 60 : null;
   const live = await prisma.callTask.findMany({
-    where: { isSimulated: false, provider: "ELEVENLABS", status: { in: ["DIALING", "IN_PROGRESS", "COMPLETED", "NO_ANSWER"] } },
+    where: { isSimulated: false, provider: { in: ["ELEVENLABS", "BOLNA"] }, status: { in: ["DIALING", "IN_PROGRESS", "COMPLETED", "NO_ANSWER"] } },
     select: { durationSecs: true, status: true },
   });
   const usedSecs = live.reduce((n, t) => n + (t.durationSecs ?? (t.status === "NO_ANSWER" ? 0 : ASSUMED_LIVE_CALL_SECS)), 0);
@@ -138,6 +171,15 @@ export async function dialTasks(tasks: TaskWithContact[], profile: UserProfile) 
         return;
       }
       try {
+        if (profile.voiceProvider === "BOLNA") {
+          const r = await startBolnaCall(t, t.contact, profile);
+          if (!r.execution_id) throw new Error(r.message || "Bolna did not accept the call");
+          await prisma.callTask.update({
+            where: { id: t.id },
+            data: { status: "DIALING", isSimulated: false, provider: "BOLNA", conversationId: r.execution_id, errorMessage: null },
+          });
+          return;
+        }
         const r = await startOutboundCall(t, t.contact, profile);
         if (r.success === false) throw new Error(r.message || "ElevenLabs rejected the call");
         await prisma.callTask.update({
@@ -168,13 +210,17 @@ export async function runSimulations(ids: string[]) {
  * This is what makes local testing work without a public webhook (the webhook still works when configured).
  */
 export async function syncLiveTasks() {
-  if (!env.xiKey()) return;
   const tasks = await prisma.callTask.findMany({
-    where: { isSimulated: false, provider: "ELEVENLABS", status: { in: ["DIALING", "IN_PROGRESS"] }, conversationId: { not: null }, updatedAt: { lt: new Date(Date.now() - 5000) } },
+    where: { isSimulated: false, provider: { in: ["ELEVENLABS", "BOLNA"] }, status: { in: ["DIALING", "IN_PROGRESS"] }, conversationId: { not: null }, updatedAt: { lt: new Date(Date.now() - 5000) } },
     take: 5,
   });
   await Promise.allSettled(
     tasks.map(async (t) => {
+      if (t.provider === "BOLNA") {
+        await applyBolna(t, await getBolnaExecution(t.conversationId!));
+        return;
+      }
+      if (!env.xiKey()) return;
       const conv = await getConversation(t.conversationId!);
       if (conv.status === "done" || conv.status === "failed") await applyConversation(t, conv);
       else if (conv.status === "in-progress" && t.status === "DIALING") await prisma.callTask.update({ where: { id: t.id }, data: { status: "IN_PROGRESS" } });

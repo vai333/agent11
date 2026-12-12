@@ -16,6 +16,7 @@ model UserProfile {
   transparentDisclosure  Boolean  @default(true)
   requireConfirmDispatch Boolean  @default(true)
   simulationMode         Boolean  @default(true)
+  voiceProvider          String   @default("ELEVENLABS") // "ELEVENLABS" | "BOLNA"
   onboardingCompleted    Boolean  @default(false)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt

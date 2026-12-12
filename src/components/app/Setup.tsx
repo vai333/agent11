@@ -44,6 +44,15 @@ export default function Setup() {
 
   if (!profile || !integrations) return <div className="page"><div className="skeleton" /></div>;
 
+  const pickProvider = async (v: "ELEVENLABS" | "BOLNA") => {
+    try {
+      await save({ voiceProvider: v });
+      toast.success(v === "BOLNA" ? "Calls will use Bolna" : "Calls will use ElevenLabs");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
   const flip = async (k: "transparentDisclosure" | "requireConfirmDispatch" | "simulationMode", v: boolean) => {
     try {
       await save({ [k]: v });
@@ -64,13 +73,21 @@ export default function Setup() {
     }
   };
 
+  const bolna = profile.voiceProvider === "BOLNA";
   const conns: [string, boolean, string][] = [
     ["Database", integrations.database, "DATABASE_URL"],
     ["AI planner (voice, PDFs, smart simulations)", integrations.gemini, "GEMINI_API_KEY"],
-    ["ElevenLabs account", integrations.elevenlabs, "ELEVENLABS_API_KEY"],
-    ["Voice agent", integrations.agent, "ELEVENLABS_AGENT_ID"],
-    ["Phone number", integrations.phone, "ELEVENLABS_PHONE_NUMBER_ID"],
-    ["Webhook secret", integrations.webhookSecret, "ELEVENLABS_WEBHOOK_SECRET"],
+    ...(bolna
+      ? ([
+          ["Bolna account", integrations.bolnaKey, "BOLNA_API_KEY"],
+          ["Bolna voice agent", integrations.bolnaAgent, "BOLNA_AGENT_ID"],
+        ] as [string, boolean, string][])
+      : ([
+          ["ElevenLabs account", integrations.elevenlabs, "ELEVENLABS_API_KEY"],
+          ["Voice agent", integrations.agent, "ELEVENLABS_AGENT_ID"],
+          ["Phone number", integrations.phone, "ELEVENLABS_PHONE_NUMBER_ID"],
+          ["Webhook secret", integrations.webhookSecret, "ELEVENLABS_WEBHOOK_SECRET"],
+        ] as [string, boolean, string][])),
   ];
   const sim = profile.simulationMode || integrations.simulationForcedByEnv;
 
@@ -97,6 +114,22 @@ export default function Setup() {
         <div>
           <button className="btn primary" onClick={saveForm} disabled={busy}>
             {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </section>
+
+      <section className="set-block">
+        <h2 className="h3">Calling service</h2>
+        <div className="mode-pick">
+          <button className="mode-card" style={bolna ? undefined : { borderColor: "var(--ink)" }} onClick={() => pickProvider("ELEVENLABS")} aria-pressed={!bolna}>
+            <span className="badge">{bolna ? "" : "Selected"}</span>
+            <strong className="h3">ElevenLabs + Twilio</strong>
+            <p>Your cloned voice. Needs a Twilio number.</p>
+          </button>
+          <button className="mode-card" style={bolna ? { borderColor: "var(--ink)" } : undefined} onClick={() => pickProvider("BOLNA")} aria-pressed={bolna}>
+            <span className="badge">{bolna ? "Selected" : "Built for India"}</span>
+            <strong className="h3">Bolna</strong>
+            <p>Indian numbers and Hindi / Hinglish. Free trial account.</p>
           </button>
         </div>
       </section>
@@ -132,6 +165,22 @@ export default function Setup() {
         )}
         <p className="muted small">Keys live in the server environment and never reach the browser.</p>
       </section>
+
+      {bolna && (
+        <details className="set-block guide" open>
+          <summary className="h3" style={{ cursor: "pointer" }}>
+            Bolna: before your first real call
+          </summary>
+          <div className="stack" style={{ marginTop: 20 }}>
+            <ol>
+              <li>On a free Bolna account you can only call phones you have verified. In the Bolna dashboard, open your agent and use <strong>Get a call from agent</strong> to verify each phone once.</li>
+              <li>Bolna calls from your account&apos;s default number unless you set <code>BOLNA_FROM_NUMBER</code> to a number you bought there.</li>
+              <li>Results appear on their own while a call is active. To also receive them instantly after a deploy, add <code>{"{your-site}/api/webhooks/bolna?token=<BOLNA_WEBHOOK_TOKEN>"}</code> as the agent&apos;s webhook URL.</li>
+              <li>Agents may only dial during calling hours set on the agent (commonly 9am to 9pm India time).</li>
+            </ol>
+          </div>
+        </details>
+      )}
 
       <details className="set-block guide">
         <summary className="h3" style={{ cursor: "pointer" }}>

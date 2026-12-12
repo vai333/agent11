@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/server/prisma";
-import { applyConversation, completeSimulation } from "@/lib/server/calls";
+import { applyBolna, applyConversation, completeSimulation } from "@/lib/server/calls";
+import { getBolnaExecution } from "@/lib/server/bolna";
 import { getConversation } from "@/lib/server/elevenlabs";
 
 export const runtime = "nodejs";
@@ -14,8 +15,13 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
   if (task.isSimulated) {
     await completeSimulation(id);
   } else {
-    if (!task.conversationId) return NextResponse.json({ error: "This call has no ElevenLabs conversation id yet." }, { status: 409 });
+    if (!task.conversationId) return NextResponse.json({ error: "This call has no conversation id yet." }, { status: 409 });
     try {
+      if (task.provider === "BOLNA") {
+        await applyBolna(task, await getBolnaExecution(task.conversationId));
+        const fresh = await prisma.callTask.findUnique({ where: { id }, include: { contact: true } });
+        return NextResponse.json({ task: fresh });
+      }
       const conv = await getConversation(task.conversationId);
       if (conv.status === "done" || conv.status === "failed") await applyConversation(task, conv);
       else if (conv.status === "in-progress" && task.status === "DIALING")

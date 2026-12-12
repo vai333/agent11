@@ -33,3 +33,10 @@ export const DATA_FIELDS = [
 ];
 
 export const DYNAMIC_VARS = ["owner_name", "contact_name", "relationship", "preferred_language", "tone_notes", "mode", "objective", "first_message", "knowledge_brief", "disclosure_instruction"];
+
+/** Same agent instructions for Bolna, which has no end_call tool (it hangs up itself once the goal is met). */
+export const bolnaPrompt = () =>
+  SYSTEM_PROMPT.replace("say a short goodbye and use the end_call tool.", "say a short goodbye and stop talking, the call then ends automatically.");
+
+export const BOLNA_SUMMARY_PROMPT =
+  "Write what the recipient answered in 1-3 crisp sentences for a busy executive. For ASK calls give the exact answer with any numbers, dates, names and next steps. For EXPLAIN calls say what was explained and any questions the recipient raised. Never narrate the conversation or mention the assistant.";
